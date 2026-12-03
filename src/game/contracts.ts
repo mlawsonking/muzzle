@@ -14,6 +14,10 @@ export interface Renderer {
   /** debug: light everything */
   setFullbright(on: boolean): void;
   dispose(): void;
+  /** OPTIONAL (additive): called with window.devicePixelRatio on start-up and whenever it changes (e.g. window dragged to another monitor), followed by resize(). */
+  setPixelRatio?(ratio: number): void;
+  /** OPTIONAL (additive): shown in the ?debug=1 overlay (F3). Keep it cheap; called ~4x per second. */
+  getDebugInfo?(): Record<string, unknown> | string;
 }
 export type CreateRenderer = (canvas: HTMLCanvasElement, level: Level) => Renderer;
 
@@ -23,6 +27,15 @@ export interface AudioEngine {
   update(world: World, frameEvents: readonly SimEvent[]): void;
   setSettings(s: Settings): void;
   dispose(): void;
+  /** OPTIONAL (additive): tab hidden / page frozen. resume() is called again on the next Start/Resume gesture. */
+  suspend?(): Promise<void>;
+  /** OPTIONAL (additive): game paused (menus) or unpaused; the sim is frozen while paused. */
+  setPaused?(paused: boolean): void;
+  /** OPTIONAL (additive): play one gunshot at the level a shot is heard by the shooter (with the current masterVolume), for the
+   *  pre-play volume check. Called from a gesture, after resume(). If absent the UI synthesises its own approximation. */
+  playTestSound?(): void;
+  /** OPTIONAL (additive): shown in the ?debug=1 overlay (F3). Keep it cheap; called ~4x per second. */
+  getDebugInfo?(): Record<string, unknown> | string;
 }
 export type CreateAudio = () => AudioEngine;
 
@@ -32,11 +45,26 @@ export interface UIHandlers {
   onResume(): void;
   onRestart(): void;
   onSettings(s: Settings): void;
+  /** OPTIONAL (additive) */
+  onQuit?(): void;
+  /** clear hunter memory (after the player confirmed) */
+  onForgetMemory?(): void;
+  onToggleFullscreen?(): void;
+  /** play the gunshot-level test sound through the game's audio engine; return false to let the UI synthesise one */
+  onTestSound?(): boolean;
 }
+/** OPTIONAL (additive) out-of-band notices from the game to the UI. */
+export type UINotice =
+  | { kind: 'lock-failed'; reason: 'unsupported' | 'denied' | 'cooldown' }
+  | { kind: 'lock-pending' }
+  | { kind: 'fatal'; title: string; detail: string };
 export interface UI {
   show(screen: Screen, world?: World): void;
   /** per-frame HUD update */
   update(world: World, frameEvents: readonly SimEvent[]): void;
   setSettings(s: Settings): void;
+  /** OPTIONAL (additive) */
+  notify?(n: UINotice): void;
+  dispose?(): void;
 }
 export type CreateUI = (root: HTMLElement, settings: Settings, handlers: UIHandlers) => UI;

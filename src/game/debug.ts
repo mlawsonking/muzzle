@@ -3,7 +3,7 @@
  *   window.__muzzle = { world, settings, game, setInput, look, pulse, teleport, fullbright,
  *                       stepPaused, step, getState, ready }
  */
-import { roomAt, teleportPlayer, type Input, type SimEvent } from '../sim';
+import { roomAt, teleportHunter, teleportPlayer, type Input, type SimEvent } from '../sim';
 import type { Game } from './game';
 
 export interface MuzzleDebugState {
@@ -37,6 +37,10 @@ export interface MuzzleDebug {
   /** advance n ticks immediately (works while stepPaused) and return their events */
   step(n?: number): SimEvent[];
   getState(): MuzzleDebugState;
+  /** additive: show/hide the F3 text overlay and the M map overlay */
+  overlay(text: boolean, map?: boolean): void;
+  /** additive: put the hunter at (x, z) (e.g. onto the player to test death) */
+  teleportHunter(x: number, z: number): boolean;
   ready: boolean;
 }
 
@@ -67,6 +71,8 @@ export function installDebug(game: Game): MuzzleDebug {
         lift: w.lift.phase, liftEta: w.lift.eta, shots: w.stats.shots, hunterHits: w.stats.hunterHits,
       };
     },
+    overlay(text, map) { game.overlay?.setText(text); if (map !== undefined) game.overlay?.setMap(map); },
+    teleportHunter(x, z) { return teleportHunter(game.world, x, z); },
     ready: true,
   };
   (window as unknown as { __muzzle: MuzzleDebug }).__muzzle = api;

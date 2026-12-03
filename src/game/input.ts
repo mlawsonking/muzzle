@@ -1,15 +1,25 @@
 /**
  * Keyboard/mouse -> sim Input. Pointer lock for mouselook.
- * Bindings: WASD/arrows move, Shift run, C crouch, LMB fire, R reload, E interact.
+ * Bindings: WASD/arrows move, Shift run, C or Ctrl crouch (hold, or toggle in settings), LMB fire, R reload, E interact.
  * Mouse deltas accumulate between frames and are delivered on the first sim tick of a frame.
  * Debug `override` values (from __muzzle.setInput) persist every tick until changed.
  */
 import { makeInput, type Input } from '../sim';
 import { BASE_MOUSE_RAD_PER_PX, type Settings } from './settings';
 
+export type LockResult = 'locked' | 'unsupported' | 'denied' | 'cooldown';
+
+/** Browsers refuse a new lock for ~1 s after the user leaves it with Esc. */
+export const RELOCK_COOLDOWN_MS = 1150;
+/** a single mousemove larger than this is a known browser glitch (spurious jump on lock / focus change) */
+const MAX_EVENT_DELTA = 400;
+
+const CROUCH_KEYS = new Set(['KeyC', 'ControlLeft', 'ControlRight']);
+
 export class InputController {
   private keys = new Set<string>();
   private mouseFire = false;
+  private crouchLatched = false;
   private dx = 0;
   private dy = 0;
   /** debug override (merged over the live input every tick) */
@@ -17,45 +27,123 @@ export class InputController {
   /** one-shot pulses: held true for exactly one tick, then released */
   private pulses: (keyof Input)[] = [];
   private readonly ac = new AbortController();
+  /** performance.now() when the lock was last lost (for the re-lock cooldown) */
+  lastUnlockAt = -Infinity;
+  /** raw (unadjusted) mouse movement is active */
+  rawInput = false;
+  /** true while gameplay keys should be captured (preventDefault on browser shortcuts) */
+  capturing = false;
 
   constructor(private readonly canvas: HTMLCanvasElement, private settings: Settings) {
     const o = { signal: this.ac.signal };
-    window.addEventListener('keydown', (e) => { this.keys.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); }, o);
+    window.addEventListener('keydown', (e) => {
+      if (this.capturing) {
+        // keep browser shortcuts (Ctrl+W/S/D, Space scroll, arrows) from firing while playing
+        if (e.ctrlKey || ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+      }
+      if (CROUCH_KEYS.has(e.code) && !e.repeat && this.settings.crouchToggle && this.capturing) this.crouchLatched = !this.crouchLatched;
+      this.keys.add(e.code);
+    }, o);
     window.addEventListener('keyup', (e) => this.keys.delete(e.code), o);
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouseFire = false; }, o);
+    window.addEventListener('blur', () => this.clear(), o);
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && this.locked) this.mouseFire = true; }, o);
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; }, o);
-    document.addEventListener('mousemove', (e) => { if (this.locked) { this.dx += e.movementX; this.dy += e.movementY; } }, o);
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      if (Math.abs(e.movementX) > MAX_EVENT_DELTA || Math.abs(e.movementY) > MAX_EVENT_DELTA) return;
+      this.dx += e.movementX; this.dy += e.movementY;
+    }, o);
+    document.addEventListener('pointerlockchange', () => { if (!this.locked) { this.lastUnlockAt = performance.now(); this.mouseFire = false; } }, o);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), o);
   }
 
   get locked(): boolean { return document.pointerLockElement === this.canvas; }
-  requestLock(): void {
-    try {
-      const r = this.canvas.requestPointerLock() as unknown;
-      if (r && typeof (r as Promise<void>).catch === 'function') (r as Promise<void>).catch(() => {});
-    } catch { /* not available (e.g. headless) */ }
+  static get supported(): boolean { return typeof HTMLElement !== 'undefined' && 'requestPointerLock' in HTMLElement.prototype; }
+  /** ms left before the browser will accept a new lock after Esc */
+  cooldownLeft(): number { return Math.max(0, RELOCK_COOLDOWN_MS - (performance.now() - this.lastUnlockAt)); }
+
+  /**
+   * Ask for pointer lock (call from a user gesture). Tries raw input first and falls back.
+   * Resolves with the outcome; never rejects. Handles old (void-returning) and new (promise) APIs,
+   * and the `pointerlockerror` event that sandboxed iframes fire instead of rejecting.
+   */
+  requestLock(): Promise<LockResult> {
+    if (this.locked) return Promise.resolve('locked');
+    if (!InputController.supported) return Promise.resolve('unsupported');
+    if (this.cooldownLeft() > 0) return Promise.resolve('cooldown');
+    const c = this.canvas as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
+    return new Promise<LockResult>((resolve) => {
+      let done = false;
+      const finish = (r: LockResult): void => {
+        if (done) return; done = true;
+        document.removeEventListener('pointerlockchange', onChange);
+        document.removeEventListener('pointerlockerror', onError);
+        clearTimeout(timer);
+        resolve(r);
+      };
+      const onChange = (): void => { if (this.locked) finish('locked'); };
+      // with the promise API the promise is authoritative (Chromium also fires pointerlockerror for the raw-input
+      // NotSupportedError, which must not cancel the plain retry); the event only matters for the legacy API
+      let promiseApi = false;
+      const onError = (): void => { if (!promiseApi) finish(this.cooldownLeft() > 0 ? 'cooldown' : 'denied'); };
+      document.addEventListener('pointerlockchange', onChange);
+      document.addEventListener('pointerlockerror', onError);
+      // some environments neither lock nor report an error: give up after 4 s (a lock that still arrives later is
+      // picked up by Game's pointerlockchange handler)
+      const timer = setTimeout(() => finish(this.locked ? 'locked' : 'denied'), 4000);
+      const plain = (): void => {
+        try {
+          const r = c.requestPointerLock();
+          this.rawInput = false;
+          if (r && typeof (r as Promise<void>).then === 'function') promiseApi = true;
+          if (r && typeof (r as Promise<void>).then === 'function') (r as Promise<void>).then(() => finish('locked'), (err: unknown) => finish(classify(err)));
+        } catch (err) { finish(classify(err)); }
+      };
+      try {
+        const r = c.requestPointerLock({ unadjustedMovement: true });
+        if (r && typeof (r as Promise<void>).then === 'function') {
+          promiseApi = true;
+          this.rawInput = true;
+          (r as Promise<void>).then(() => finish('locked'), (err: unknown) => {
+            // NotSupportedError => no raw input on this platform; anything else (cooldown, no gesture) is a real refusal
+            if ((err as { name?: string })?.name === 'NotSupportedError') plain(); else finish(classify(err));
+          });
+        } else this.rawInput = false; // legacy API: options ignored, outcome arrives as an event
+      } catch { plain(); }
+    });
+
+    function classify(err: unknown): LockResult {
+      const name = (err as { name?: string })?.name ?? '';
+      const msg = String((err as { message?: string })?.message ?? '');
+      if (/exited the lock|before this request|too soon|cool/i.test(msg)) return 'cooldown';
+      if (name === 'NotSupportedError' || name === 'WrongDocumentError') return 'unsupported';
+      return 'denied';
+    }
   }
-  exitLock(): void { if (this.locked) document.exitPointerLock(); }
-  setSettings(s: Settings): void { this.settings = s; }
+  exitLock(): void { try { if (this.locked) document.exitPointerLock(); } catch { /* ignore */ } }
+  setSettings(s: Settings): void { this.settings = s; if (!s.crouchToggle) this.crouchLatched = false; }
   pulse(key: keyof Input): void { this.pulses.push(key); }
   clear(): void { this.keys.clear(); this.mouseFire = false; this.dx = 0; this.dy = 0; }
+  /** new night: drop latched state */
+  reset(): void { this.clear(); this.crouchLatched = false; }
 
   /** Build the Input for one sim tick. `firstTickOfFrame` consumes the accumulated mouse delta. */
   sample(firstTickOfFrame: boolean): Input {
     const k = (c: string): boolean => this.keys.has(c);
     const sens = BASE_MOUSE_RAD_PER_PX * this.settings.mouseSensitivity;
+    const crouchHeld = k('KeyC') || k('ControlLeft') || k('ControlRight');
     const input = makeInput({
       moveX: (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0),
       moveZ: (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0),
       run: k('ShiftLeft') || k('ShiftRight'),
-      crouch: k('KeyC') || k('ControlLeft'),
+      crouch: this.settings.crouchToggle ? this.crouchLatched : crouchHeld,
       fire: this.mouseFire,
       reload: k('KeyR'),
       interact: k('KeyE'),
     });
     if (firstTickOfFrame) {
       input.yawDelta = -this.dx * sens;
-      input.pitchDelta = -this.dy * sens;
+      input.pitchDelta = -this.dy * sens * (this.settings.invertY ? -1 : 1);
       this.dx = 0; this.dy = 0;
     }
     Object.assign(input, this.override);

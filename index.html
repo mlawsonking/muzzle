@@ -3,16 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="MUZZLE: a first-person horror game played by ear, in the dark. Desktop, mouse, keyboard and headphones." />
     <title>MUZZLE</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%23b9b2a5'/%3E%3C/svg%3E" />
     <style>
-      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-      #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+      html, body { margin: 0; height: 100%; background: #000; color: #8e877c; overflow: hidden; }
+      #game { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; cursor: none; }
+      noscript p { font: 15px/1.5 system-ui, sans-serif; max-width: 34em; margin: 30vh auto 0; padding: 0 24px; }
     </style>
   </head>
   <body>
-    <canvas id="game"></canvas>
+    <canvas id="game" aria-label="MUZZLE game view"></canvas>
     <div id="ui"></div>
+    <noscript><p>MUZZLE needs JavaScript and WebGL 2. Turn JavaScript on and reload.</p></noscript>
     <script type="module" src="./src/game/main.ts"></script>
   </body>
 </html>

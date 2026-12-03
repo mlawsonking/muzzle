@@ -1,14 +1,20 @@
 /**
  * Glue: owns the World, runs the fixed-step loop with render interpolation, routes input,
- * drives renderer/audio/UI, persists settings and hunter memory.
+ * drives renderer/audio/UI, persists settings, hunter memory and the meta record, and owns the
+ * screen flow (title -> playing <-> paused -> dead/won -> playing | title).
+ *
+ * Every window/document listener is registered once, in the constructor, on one AbortController:
+ * restarting a night only replaces the World, so nothing leaks or double-registers across restarts.
  */
 import { createAudio } from '../audio';
 import { createRenderer } from '../render';
 import { createWorld, DT, getLevel, serializeMemory, step, type JsonValue, type SimEvent, type World } from '../sim';
 import { createUI } from '../ui';
+import { createDebugOverlay, type DebugOverlay } from '../ui/debug-overlay';
 import type { AudioEngine, Renderer, Screen, UI } from './contracts';
-import { InputController } from './input';
-import { loadJson, MEMORY_KEY, saveJson } from './persistence';
+import { InputController, type LockResult } from './input';
+import { recordDeath, recordNightStarted, recordWin } from './meta';
+import { loadJson, MEMORY_KEY, removeKey, saveJson } from './persistence';
 import { loadSettings, saveSettings, type Settings } from './settings';
 
 const MAX_STEPS_PER_FRAME = 8;
@@ -20,6 +26,24 @@ export interface GameOptions {
   debug: boolean;
 }
 
+/** A start-up failure with a player-facing explanation. main.ts shows it instead of a black page. */
+export class FatalError extends Error {
+  override readonly cause?: unknown;
+  constructor(readonly title: string, readonly detail: string, cause?: unknown) { super(`${title}: ${detail}`); this.cause = cause; }
+}
+
+export function hasWebGL2(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch { return false; }
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message || e.name : String(e));
+
 export class Game {
   world!: World;
   settings: Settings;
@@ -30,89 +54,238 @@ export class Game {
   readonly ui: UI;
   /** when true the sim does not advance on its own (debug); use stepTicks() */
   stepPaused = false;
+  /** sequential count of nights begun in this page load (debug / tests) */
+  nightsThisSession = 0;
   private acc = 0;
   private last = -1;
   private frameEvents: SimEvent[] = [];
   private raf = 0;
-  private seed: number;
+  private readonly seed: number;
+  private readonly ac = new AbortController();
+  private lockToken = 0;
+  private lockRetry = 0;
+  /** hunter memory copy that survives when localStorage is unavailable */
+  private memoryFallback: JsonValue | null = null;
+  /** ?debug=1 only */
+  readonly overlay: DebugOverlay | null = null;
+  private dprQuery: MediaQueryList | null = null;
+  private dead = false;
 
-  constructor(private readonly canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly opts: GameOptions) {
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly opts: GameOptions) {
     this.seed = opts.seed;
     this.settings = loadSettings();
     const level = getLevel();
-    this.renderer = createRenderer(canvas, level);
-    this.audio = createAudio();
+    if (!hasWebGL2()) {
+      throw new FatalError('WebGL 2 is not available',
+        'MUZZLE draws its darkness with WebGL 2, which this browser or GPU driver has not made available. ' +
+        'Try a current Chrome, Edge or Firefox, and check that hardware acceleration is turned on in the browser settings.');
+    }
+    try { this.renderer = createRenderer(canvas, level); } catch (e) {
+      throw new FatalError('The renderer could not start', errText(e), e);
+    }
+    try { this.audio = createAudio(); } catch (e) {
+      try { this.renderer.dispose(); } catch { /* ignore */ }
+      throw new FatalError('Audio could not start', `${errText(e)}. MUZZLE is played by ear and needs Web Audio.`, e);
+    }
     this.input = new InputController(canvas, this.settings);
     this.ui = createUI(uiRoot, this.settings, {
       onStart: () => this.start(),
       onResume: () => this.resume(),
       onRestart: () => this.restart(),
       onSettings: (s) => this.applySettings(s),
+      onQuit: () => this.quit(),
+      onForgetMemory: () => this.forgetMemory(),
+      onToggleFullscreen: () => this.toggleFullscreen(),
+      onTestSound: () => this.testSound(),
     });
+    if (opts.debug) this.overlay = createDebugOverlay(this);
     this.applySettings(this.settings);
     this.newWorld();
-    window.addEventListener('resize', () => this.resize());
+
+    const o = { signal: this.ac.signal };
+    window.addEventListener('resize', () => this.resize(), o);
+    document.addEventListener('fullscreenchange', () => this.onFullscreenChange(), o);
     document.addEventListener('pointerlockchange', () => {
-      if (!this.input.locked && this.screen === 'playing' && !this.opts.autostart) this.pause();
-    });
+      if (!this.input.locked && this.screen === 'playing' && !this.noLock) this.pause();
+      // a lock we asked for arrived after we had given up on it (very slow frame): take it
+      else if (this.input.locked && this.screen === 'paused' && !this.noLock) { this.cancelLock(); this.enterPlaying(); }
+    }, o);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return;
+      this.pause();
+      void this.audio.suspend?.().catch(() => {});
+    }, o);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && this.opts.autostart) { if (this.screen === 'playing') this.pause(); else if (this.screen === 'paused') this.resume(); }
-    });
+      if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !isTextField(e.target)) { this.toggleFullscreen(); return; }
+      if (e.code === 'Escape' && this.noLock) {
+        if (this.screen === 'playing') this.pause();
+        else if (this.screen === 'paused' && !e.defaultPrevented) this.resume();
+      }
+    }, o);
+    this.watchPixelRatio();
     this.resize();
     this.ui.show('title');
     if (opts.autostart) this.start();
     this.raf = requestAnimationFrame(this.frame);
   }
 
+  /** automation mode: no pointer lock, Esc toggles pause */
+  get noLock(): boolean { return this.opts.autostart; }
+
   private newWorld(): void {
-    const memory = loadJson<JsonValue>(MEMORY_KEY);
+    const memory = loadJson<JsonValue>(MEMORY_KEY) ?? this.memoryFallback;
     this.world = createWorld({ seed: this.seed, memory });
     this.acc = 0;
     this.frameEvents = [];
+    this.input.reset();
   }
 
   applySettings(s: Settings): void {
     this.settings = { ...s };
     saveSettings(this.settings);
-    this.renderer.setSettings(this.settings);
-    this.audio.setSettings(this.settings);
-    this.input.setSettings(this.settings);
-    this.ui.setSettings(this.settings);
+    for (const target of [this.renderer, this.audio, this.input, this.ui]) {
+      try { target.setSettings(this.settings); } catch (e) { console.warn('[muzzle] setSettings failed', e); }
+    }
   }
 
+  // ------------------------------------------------------------------ flow
+
+  /** Title -> a new night. */
   start(): void {
-    void this.audio.resume().catch(() => {});
-    if (!this.opts.autostart) this.input.requestLock();
-    this.setScreen('playing');
+    if (this.screen !== 'title') return;
+    this.beginNight();
   }
   pause(): void {
     if (this.screen !== 'playing') return;
     this.input.clear();
+    this.input.capturing = false;
+    // a pause screen must own the cursor (tab hidden / blur may pause while still locked)
+    this.input.exitLock();
+    this.audio.setPaused?.(true);
     this.setScreen('paused');
   }
   resume(): void {
     if (this.screen !== 'paused') return;
     void this.audio.resume().catch(() => {});
-    if (!this.opts.autostart) this.input.requestLock();
+    void this.acquire();
+  }
+  /** Restart the night (pause menu) or try again (death/win). The hunter keeps what it learned. */
+  restart(): void {
+    if (this.screen === 'title') return;
+    if (this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
+    this.input.exitLock();
+    this.newWorld();
+    this.beginNight();
+  }
+  /** Back to the title (pause menu, death, win). */
+  quit(): void {
+    if (this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
+    this.cancelLock();
+    this.input.exitLock();
+    this.input.capturing = false;
+    this.audio.setPaused?.(true);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    this.newWorld();
+    this.setScreen('title');
+  }
+  /** "Make it forget": clear hunter memory. Offered on the death/win screens and the title. */
+  forgetMemory(): void {
+    removeKey(MEMORY_KEY);
+    this.memoryFallback = null;
+    // the title's waiting world was built with the old memory; the death/win world is finished and replaced on retry
+    if (this.screen === 'title') this.newWorld();
+  }
+
+  private beginNight(): void {
+    recordNightStarted();
+    this.nightsThisSession++;
+    void this.audio.resume().catch(() => {});
+    if (this.settings.fullscreenOnStart && !document.fullscreenElement && !this.noLock) this.requestFullscreen();
+    void this.acquire();
+  }
+
+  /** Get pointer lock (unless automation) and enter play; on failure land on the pause screen with an explanation. */
+  private async acquire(): Promise<void> {
+    if (this.noLock) { this.enterPlaying(); return; }
+    const token = ++this.lockToken;
+    clearTimeout(this.lockRetry);
+    this.ui.notify?.({ kind: 'lock-pending' });
+    let r: LockResult = await this.input.requestLock();
+    if (token !== this.lockToken) return;
+    if (r === 'cooldown') {
+      // Esc was pressed under a second ago. The click's user activation outlives the cooldown, so retry once by ourselves.
+      this.toPausedWithNotice('cooldown');
+      await new Promise<void>((res) => { this.lockRetry = window.setTimeout(res, this.input.cooldownLeft() + 60); });
+      if (token !== this.lockToken) return;
+      r = await this.input.requestLock();
+      if (token !== this.lockToken) return;
+    }
+    if (r === 'locked') this.enterPlaying();
+    else this.toPausedWithNotice(r);
+  }
+  private cancelLock(): void { this.lockToken++; clearTimeout(this.lockRetry); }
+  private toPausedWithNotice(reason: 'unsupported' | 'denied' | 'cooldown'): void {
+    this.input.capturing = false;
+    this.audio.setPaused?.(true);
+    if (this.screen !== 'paused') this.setScreen('paused');
+    this.ui.notify?.({ kind: 'lock-failed', reason });
+  }
+  private enterPlaying(): void {
     this.last = -1;
+    this.input.capturing = true;
+    this.audio.setPaused?.(false);
     this.setScreen('playing');
   }
-  restart(): void {
-    this.persistMemory();
-    this.newWorld();
-    this.start();
-  }
+
   private setScreen(s: Screen): void {
     this.screen = s;
     this.ui.show(s, this.world);
   }
-  private persistMemory(): void { saveJson(MEMORY_KEY, serializeMemory(this.world)); }
-
-  resize(): void {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.canvas.width = w; this.canvas.height = h;
-    this.renderer.resize(w, h);
+  private persistMemory(): void {
+    const m = serializeMemory(this.world);
+    this.memoryFallback = m;
+    saveJson(MEMORY_KEY, m);
   }
+
+  // ------------------------------------------------------------------ display
+
+  toggleFullscreen(): void {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else this.requestFullscreen();
+  }
+  private requestFullscreen(): void {
+    try {
+      const p = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+      if (p) void p.catch(() => {});
+    } catch { /* not allowed here (iframe without allowfullscreen) */ }
+  }
+  private onFullscreenChange(): void {
+    // Keyboard Lock (Chromium, fullscreen only) keeps Ctrl+W (crouch + forward) from closing the tab.
+    const kb = (navigator as Navigator & { keyboard?: { lock?(codes?: string[]): Promise<void>; unlock?(): void } }).keyboard;
+    try {
+      if (document.fullscreenElement) void kb?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyR', 'KeyE', 'KeyF'])?.catch(() => {});
+      else kb?.unlock?.();
+    } catch { /* ignore */ }
+    this.resize();
+  }
+  private watchPixelRatio(): void {
+    if (typeof matchMedia !== 'function') return;
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio?.(dpr);
+    this.dprQuery = matchMedia(`(resolution: ${dpr}dppx)`);
+    this.dprQuery.addEventListener('change', () => { if (this.ac.signal.aborted) return; this.watchPixelRatio(); this.resize(); }, { once: true, signal: this.ac.signal });
+  }
+  resize(): void {
+    this.renderer.resize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight));
+  }
+
+  private testSound(): boolean {
+    if (!this.audio.playTestSound) return false;
+    void this.audio.resume().then(() => this.audio.playTestSound?.()).catch(() => {});
+    return true;
+  }
+
+  // ------------------------------------------------------------------ loop
 
   /** Advance exactly n ticks now (debug / automation), regardless of pause. */
   stepTicks(n: number): SimEvent[] {
@@ -124,41 +297,65 @@ export class Game {
 
   private tick(first: boolean): SimEvent[] {
     const ev = step(this.world, this.input.sample(first));
-    if (this.world.phase !== 'playing' && (this.screen === 'playing')) {
+    if (this.world.phase !== 'playing' && (this.screen === 'playing' || this.screen === 'paused')) {
       this.persistMemory();
+      if (this.world.phase === 'dead') recordDeath(); else recordWin(this.world.stats.winTime || this.world.time);
+      this.cancelLock();
       this.input.exitLock();
+      this.input.capturing = false;
       this.setScreen(this.world.phase === 'dead' ? 'dead' : 'won');
     }
     return ev;
   }
 
   private readonly frame = (now: number): void => {
+    if (this.dead) return;
     this.raf = requestAnimationFrame(this.frame);
-    const dt = this.last < 0 ? 0 : Math.min(0.25, (now - this.last) / 1000);
-    this.last = now;
-    if (this.screen === 'playing' && !this.stepPaused) {
-      this.acc += dt;
-      let n = 0;
-      while (this.acc >= DT && n < MAX_STEPS_PER_FRAME) {
-        this.frameEvents.push(...this.tick(n === 0));
-        this.acc -= DT;
-        n++;
-        if (this.screen !== 'playing') break;
+    try {
+      const dt = this.last < 0 ? 0 : Math.min(0.25, (now - this.last) / 1000);
+      this.last = now;
+      if (this.screen === 'playing' && !this.stepPaused) {
+        this.acc += dt;
+        let n = 0;
+        while (this.acc >= DT && n < MAX_STEPS_PER_FRAME) {
+          this.frameEvents.push(...this.tick(n === 0));
+          this.acc -= DT;
+          n++;
+          if (this.screen !== 'playing') break;
+        }
+        if (n === MAX_STEPS_PER_FRAME) this.acc = Math.min(this.acc, DT);
       }
-      if (n === MAX_STEPS_PER_FRAME) this.acc = Math.min(this.acc, DT);
+      const alpha = this.stepPaused || this.screen !== 'playing' ? 1 : this.acc / DT;
+      const events = this.frameEvents;
+      this.frameEvents = [];
+      // the title is opaque: skip the GPU work behind it
+      if (this.screen !== 'title') this.renderer.render(this.world, alpha, events);
+      this.audio.update(this.world, events);
+      this.ui.update(this.world, events);
+      this.overlay?.update(this.world, events, now);
+    } catch (e) {
+      // one clear message instead of an error every frame behind a frozen picture
+      this.dead = true;
+      cancelAnimationFrame(this.raf);
+      this.input.exitLock();
+      console.error('[muzzle] frame failed', e);
+      this.ui.notify?.({ kind: 'fatal', title: 'Something broke', detail: errText(e) });
     }
-    const alpha = this.stepPaused || this.screen !== 'playing' ? 1 : this.acc / DT;
-    const events = this.frameEvents;
-    this.frameEvents = [];
-    this.renderer.render(this.world, alpha, events);
-    this.audio.update(this.world, events);
-    this.ui.update(this.world, events);
   };
 
   dispose(): void {
+    this.dead = true;
     cancelAnimationFrame(this.raf);
+    this.cancelLock();
+    this.ac.abort();
     this.input.dispose();
+    this.overlay?.dispose();
+    this.ui.dispose?.();
     this.renderer.dispose();
     this.audio.dispose();
   }
+}
+
+function isTextField(t: EventTarget | null): boolean {
+  return t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((t as HTMLInputElement).type)));
 }
