@@ -82,9 +82,8 @@ Hunter audible to the player ~40% of a run. Flash frame on medium: ~355 draw cal
 
 ## Delivery (undecided: Michael chooses)
 
-- Repo: `mlawsonking/muzzle` (private) exists but attaching it to the build session was refused by the
-  permission classifier; work was committed to local git only. First job of any new session: get the repo
-  attached and push.
+- Repo: `mlawsonking/muzzle` (private), branch `main`. All M1 work is pushed there. Push after every
+  commit; the build container is ephemeral.
 - A published Artifact frame allows pointer lock and fullscreen by its sandbox attributes, but real mouse
   capture and WebGL2 inside it were never confirmed by a human click. Probe page exists (private artifact).
 - His games live at games.michaelking.systems (repo `mlawsonking/games_hub`, private, owned by a separate
