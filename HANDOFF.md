@@ -84,8 +84,10 @@ Hunter audible to the player ~40% of a run. Flash frame on medium: ~355 draw cal
 
 - Repo: `mlawsonking/muzzle` (private), branch `main`. All M1 work is pushed there. Push after every
   commit; the build container is ephemeral.
-- A published Artifact frame allows pointer lock and fullscreen by its sandbox attributes, but real mouse
-  capture and WebGL2 inside it were never confirmed by a human click. Probe page exists (private artifact).
+- Published as a PRIVATE Artifact at Michael's request: https://claude.ai/artifact/AR6i46cSDChgduGu41hZ6H
+  (page = dist/index.html body without the html/head wrapper, plus dist/assets/*.js and *.css as files; no
+  source maps). To update, rebuild and publish to that URL. Whether the live Artifact frame holds pointer
+  lock and runs WebGL2 was not confirmed by a human at publish time; if it fails, fall back to the hub.
 - His games live at games.michaelking.systems (repo `mlawsonking/games_hub`, private, owned by a separate
   games-manager session; its HANDOFF.md explains adding a game). Do NOT publish there or deploy anywhere
   until Michael says where. Nothing may ever be linked from or mentioned on michaelking.systems.
