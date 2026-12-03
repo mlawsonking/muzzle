@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings, saveSettings } from '../src/game/settings';
-import { _resetMetaCache, acknowledgeWarnings, loadMeta, recordDeath, recordNightStarted, recordWin, sanitizeMeta, warningsAcknowledged } from '../src/game/meta';
+import { _resetMetaCache, acknowledgeWarnings, hintSeen, loadMeta, recordHintSeen, resetHints, recordDeath, recordNightStarted, recordWin, sanitizeMeta, warningsAcknowledged } from '../src/game/meta';
 import { loadJson, MEMORY_KEY, META_KEY, removeKey, saveJson, SETTINGS_KEY, storageAvailable } from '../src/game/persistence';
 
 class MemStorage {
@@ -105,7 +105,28 @@ describe('meta (muzzle.meta.v1)', () => {
 
   it('sanitizes junk', () => {
     expect(sanitizeMeta({ nightsPlayed: -3, deaths: 'x', bestTime: -1, warningsAck: 1.7, onboarded: 'true' }))
-      .toEqual({ warningsAck: 1, nightsPlayed: 0, deaths: 0, wins: 0, bestTime: null, onboarded: false });
+      .toEqual({ warningsAck: 1, nightsPlayed: 0, deaths: 0, wins: 0, bestTime: null, onboarded: false, hints: {} });
+    expect(sanitizeMeta({ hints: { look: true, door: 'yes', bogus: true, relay: true } }).hints).toEqual({ look: true, relay: true });
+    expect(sanitizeMeta({ hints: [1, 2] }).hints).toEqual({});
+  });
+
+  it('migrates the old single onboarded flag to per-hint flags', () => {
+    expect(sanitizeMeta({ onboarded: true }).hints).toEqual({ look: true, move: true, fire: true, hit: true });
+    // explicit flags win over the legacy flag
+    expect(sanitizeMeta({ onboarded: true, hints: { door: true } }).hints).toEqual({ door: true });
+  });
+
+  it('persists seen hints and replays them on request', () => {
+    expect(hintSeen('relay')).toBe(false);
+    recordHintSeen('relay'); recordHintSeen('look'); recordHintSeen('move'); recordHintSeen('fire');
+    _resetMetaCache();
+    expect(hintSeen('relay')).toBe(true);
+    expect(loadMeta().onboarded).toBe(true);
+    expect(JSON.parse(mem.getItem(META_KEY)!).hints).toMatchObject({ relay: true, look: true });
+    resetHints();
+    _resetMetaCache();
+    expect(loadMeta().hints).toEqual({});
+    expect(hintSeen('relay')).toBe(false);
   });
 
   it('keeps counting in memory when storage is unavailable', () => {

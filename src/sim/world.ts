@@ -139,6 +139,13 @@ function integrateHunter(world: World, h: HunterState, events: SimEvent[]): void
     const again = col.moveCircle(before, { x: h.vel.x * DT * k, z: h.vel.z * DT * k }, h.radius);
     if (Math.hypot(again.x - before.x, again.z - before.z) <= req) after = again;
     else after = { ...before };
+    // the re-slide ignores bodies: never let it end inside the player (it can creep along a door jamb into them)
+    const pl = world.player;
+    if (pl.alive) {
+      const R = h.radius + pl.radius;
+      const da = Math.hypot(after.x - pl.pos.x, after.z - pl.pos.z);
+      if (da < R && da < Math.hypot(before.x - pl.pos.x, before.z - pl.pos.z)) after = { ...before };
+    }
   }
   const moved = Math.hypot(after.x - before.x, after.z - before.z);
   h.vel = { x: (after.x - before.x) / DT, z: (after.z - before.z) / DT };

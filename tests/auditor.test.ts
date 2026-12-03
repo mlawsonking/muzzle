@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CautiousBot, HiderBot, RandomWalkBot, RunnerBot, runEpisode, TurretBot } from '../src/bot';
 import {
-  AuditorBrain, CHAIN_STAGGER_MIN, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
+  AuditorBrain, CAMP_RADIUS, CHAIN_STAGGER_MIN, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
   teleportHunter, teleportPlayer, type HunterContext, type JsonValue, type ShotInfo, type SimEvent, type World,
 } from '../src/sim';
 import { throwRelay } from '../src/sim/world-actions';
@@ -272,5 +272,112 @@ describe('Auditor memory', () => {
     expect(searched).toBe(true);
     const first = internals.points[0] ?? world.hunters[0]!.targetPos!;
     expect(Math.hypot(first.x - 12.1, first.z - 35)).toBeLessThan(2.5);
+  });
+});
+
+describe('Auditor learned routes (relay order)', () => {
+  /** a veteran blob: the player always threw north, then east, then south */
+  const veteran = (seq = 2.5): JsonValue => ({
+    v: 1, brain: 'auditor', nights: 8, rooms: { north_corridor: 8, machine_hall: 12 }, doors: { d_ncorr_hydro: 4 }, lost: [], found: [],
+    cadence: { rapid: 0, measured: 0, single: 0 }, firstRelay: { relay_north: 2.5 },
+    relaySeq: { 'start>relay_north': seq, 'relay_north>relay_east': seq, 'relay_east>relay_south': seq },
+  });
+  const relayPos = (w: World, id: string) => w.level.def.relays.find((r) => r.id === id)!.pos;
+  const dH = (w: World, p: { x: number; z: number }) => Math.hypot(w.hunters[0]!.pos.x - p.x, w.hunters[0]!.pos.z - p.z);
+
+  it('learns the order it HEARS the relays thrown in', () => {
+    const world = createWorld({ seed: 6, brain: new AuditorBrain() });
+    teleportPlayer(world, 6, 20);
+    const ev: SimEvent[] = [];
+    throwRelay(world, 'relay_north', ev);
+    run(world, 30);
+    throwRelay(world, 'relay_east', ev);
+    run(world, 30);
+    const m = parseMemory(world.brains[0]!.serialize())!;
+    expect(m.relaySeq['start>relay_north']).toBe(1);
+    expect(m.relaySeq['relay_north>relay_east']).toBe(1);
+    expect(m.firstRelay.relay_north).toBe(1);
+  });
+
+  it('goes ahead (silently) to wait outside the habitual first relay, never camping it; fresh memory does not', () => {
+    const vet = createWorld({ seed: 3, memory: veteran() });
+    const fresh = createWorld({ seed: 3 });
+    for (const w of [vet, fresh]) teleportPlayer(w, 6, 20); // silent, far away
+    const north = relayPos(vet, 'relay_north');
+    let minVet = Infinity, clicks = 0;
+    for (let i = 0; i < 60 * 45; i++) {
+      const e = step(vet, makeInput());
+      step(fresh, makeInput());
+      clicks += e.filter((x) => x.type === 'sound' && x.sound.kind === 'hunter-click').length;
+      minVet = Math.min(minVet, dH(vet, north));
+    }
+    expect(dH(vet, north)).toBeLessThan(16);
+    expect(minVet).toBeGreaterThanOrEqual(CAMP_RADIUS);
+    expect(vet.hunters[0]!.mode).toBe('roam');
+    expect(Math.hypot(vet.hunters[0]!.vel.x, vet.hunters[0]!.vel.z)).toBeLessThan(0.2); // waiting
+    expect(clicks).toBe(0);
+    expect(dH(fresh, north)).toBeGreaterThan(20);
+  });
+
+  it('after the habitual first relay it goes ahead to the next one instead of the hum', () => {
+    const world = createWorld({ seed: 3, memory: veteran() });
+    teleportPlayer(world, 6, 20);
+    run(world, 60 * 5);
+    const ev: SimEvent[] = [];
+    throwRelay(world, 'relay_north', ev);
+    run(world, 60 * 40);
+    expect(world.hunters[0]!.mode).toBe('roam');
+    const east = relayPos(world, 'relay_east');
+    expect(dH(world, east)).toBeLessThan(20);
+    expect(dH(world, east)).toBeGreaterThanOrEqual(CAMP_RADIUS);
+  });
+
+  it('describeMemory reports the route only when the next night acts on it', () => {
+    const lines = describeMemory(veteran());
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines.length).toBeLessThanOrEqual(5);
+    expect(lines).toContain('It waits near the Hydrophone Lab. You always go there first.');
+    expect(lines.some((l) => l.includes('the Machine Hall'))).toBe(true);
+    // a weak habit (decays below the threshold for the next night): neither described nor acted on
+    const weak = veteran(1.2);
+    (weak as { firstRelay: Record<string, number> }).firstRelay = {};
+    expect(describeMemory(weak).some((l) => l.includes('You always go there first') || l.includes('goes ahead of you'))).toBe(false);
+    const w = createWorld({ seed: 3, memory: weak });
+    teleportPlayer(w, 6, 20);
+    let intercepted = false;
+    for (let i = 0; i < 60 * 45; i++) {
+      step(w, makeInput());
+      if ((w.brains[0] as unknown as { intercept: unknown }).intercept) intercepted = true;
+    }
+    expect(intercepted).toBe(false);
+  });
+
+  it('keeps every fairness invariant with a veteran memory', () => {
+    const eps = [
+      ...Array.from({ length: 5 }, (_, i) => runChecked(new CautiousBot(700 + i), 700 + i, 600, veteran())),
+      ...Array.from({ length: 2 }, (_, i) => runChecked(new RunnerBot(710 + i), 710 + i, 600, veteran())),
+      ...Array.from({ length: 2 }, (_, i) => runChecked(new HiderBot(720 + i), 720 + i, 600, veteran())),
+    ];
+    expect(eps.flatMap((r) => r.violations)).toEqual([]);
+    expect(Math.max(...eps.map((r) => r.maxCampSeconds))).toBeLessThan(40);
+  }, 120_000);
+
+  it('never uses the player\'s true position with a veteran memory either', () => {
+    const a: [number, number] = [6, 27.5], b: [number, number] = [60, 52.5];
+    const wa = createWorld({ seed: 4, memory: veteran() });
+    const wb = createWorld({ seed: 4, memory: veteran() });
+    expect(teleportPlayer(wa, a[0], a[1])).toBe(true);
+    expect(teleportPlayer(wb, b[0], b[1])).toBe(true);
+    let compared = 0;
+    for (let i = 0; i < 60 * 240; i++) {
+      const ha = wa.hunters[0]!, hb = wb.hunters[0]!;
+      const close = Math.min(Math.hypot(ha.pos.x - a[0], ha.pos.z - a[1]), Math.hypot(hb.pos.x - b[0], hb.pos.z - b[1]),
+        Math.hypot(ha.pos.x - b[0], ha.pos.z - b[1]), Math.hypot(hb.pos.x - a[0], hb.pos.z - a[1]));
+      if (close < 2.5) break;
+      step(wa, makeInput()); step(wb, makeInput());
+      expect(wb.hunters[0]!.pos).toEqual(wa.hunters[0]!.pos);
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(60 * 30);
   });
 });

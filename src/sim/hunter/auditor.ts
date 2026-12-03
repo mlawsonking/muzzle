@@ -17,7 +17,7 @@ import { roomAt } from '../level/level';
 import { dist, norm, wrapAngle, yawOf } from '../math';
 import type { HunterBrain, HunterContext, HunterCue, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, SoundKind, Vec2 } from '../types';
 import {
-  addSpot, ambushDoors, bump, classifyCadence, favouredFirstRelay, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, ROOM_CAP, share,
+  addSpot, ambushDoors, bump, classifyCadence, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, predictNextRelay, RELAY_SEQ_CAP, ROOM_CAP, share,
   STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
 } from './memory';
 
@@ -25,7 +25,19 @@ import {
 export const AUDITOR_SPEED = {
   roam: 1.3, investigate: 1.8, hunt: 3.0, sweep: 1.5, stalk: 0.9, charge: 5.6, search: 1.4,
   retreat: 2.4, flank: 2.2, leave: 1.6, recoil: 2.0, push: 2.2, lunge: 4.5, sway: 1.2,
+  /** heading (silently) to wait on the route to the relay it has learned the player takes next */
+  intercept: 2.6,
 } as const;
+/** how long it waits on a learned route (s); always outside CAMP_RADIUS of any relay / the lift panel */
+export const INTERCEPT_WAIT = [40, 70] as const;
+/** waits per learned target per night */
+export const INTERCEPT_TRIES = 2;
+/** it abandons an intercept it cannot reach in this long (s) */
+export const INTERCEPT_TRAVEL_LIMIT = 70;
+/** lying in wait on a learned route it lets quiet footsteps come within this range (m) before it moves ... */
+export const AMBUSH_SPRING = 6;
+/** ... for at most this long after it first hears them (s) */
+export const AMBUSH_HOLD = 15;
 export const AUDITOR_MAX_SPEED = 5.6;
 /** charge telegraph: shriek, then at least this long before it accelerates */
 export const CHARGE_WINDUP = 0.9;
@@ -61,7 +73,7 @@ export const CHARGE_MOMENTUM = 0.4;
 interface Belief { pos: Vec2; r: number; t: number; strong: boolean }
 interface Evidence { kind: SoundKind; direct: boolean; dist: number; perceived: number; player: boolean; pos: Vec2; r: number; sourceId: string }
 type Sub =
-  | 'walk' | 'listen' | 'ambush' | 'leave'            // roam
+  | 'walk' | 'listen' | 'ambush' | 'leave' | 'intercept' // roam
   | 'direct' | 'sweep' | 'hum' | 'retreat' | 'regroup' | 'approach' // investigate
   | 'none';
 
@@ -128,7 +140,18 @@ export class AuditorBrain implements HunterBrain {
   private learnedLeft = 0;
   /** heard a relay thrown tonight */
   private relayHeard = false;
-  private openingPoint: Vec2 | null = null;
+  /** relays it heard thrown tonight, in order */
+  private relaysHeard: string[] = [];
+  /** memory as it was at the start of tonight (predictions use only previous nights) */
+  private prior: MemoryData = emptyMemory();
+  /** current learned-route interception: wait beside the doorway into the relay it expects next */
+  private intercept: { target: string; prev: string; point: Vec2; since: number } | null = null;
+  /** interceptions already spent tonight, per target relay */
+  private interceptDone: Record<string, number> = {};
+  /** first player sound heard while lying in wait on the learned route (-1 = none yet) */
+  private holdSince = -1;
+  /** doorway-wait point chosen by pickAmbush (so arriving there actually starts the wait) */
+  private ambushPoint: Vec2 | null = null;
 
   // attraction / pacing
   private ignoreWorldUntil = 0;
@@ -168,7 +191,14 @@ export class AuditorBrain implements HunterBrain {
     const now = ctx.time;
     const player = ev.source === 'player' || ev.kind === 'lift-call' || ev.kind === 'panel-denied';
     if (ev.kind === 'gunshot') this.lastGunshot = now;
-    if (ev.kind === 'relay-clunk' && !this.relayHeard) { this.relayHeard = true; bump(this.mem.firstRelay, ev.sourceId, 1, FIRST_RELAY_CAP); }
+    if (ev.kind === 'relay-clunk' && !this.relaysHeard.includes(ev.sourceId)) {
+      // the order it hears the relays thrown in (it knows the station: the clunk names the relay)
+      const prev = this.relaysHeard[this.relaysHeard.length - 1] ?? 'start';
+      if (!this.relayHeard) bump(this.mem.firstRelay, ev.sourceId, 1, FIRST_RELAY_CAP);
+      bump(this.mem.relaySeq, `${prev}>${ev.sourceId}`, 1, RELAY_SEQ_CAP);
+      this.relaysHeard.push(ev.sourceId);
+      this.relayHeard = true;
+    }
     if (ev.source === 'player') { this.lastPlayerHeard = now; this.campTimer = 0; }
     const ap = { x: p.apparentPos.x, z: p.apparentPos.z };
     // the dish turns toward anything it hears
@@ -368,6 +398,11 @@ export class AuditorBrain implements HunterBrain {
       const wary = e.kind === 'gunshot' && now - this.lastHit < WARY_TIME && e.dist > WARY_CHARGE_RANGE;
       if (chargeable && wary && !flanking) { this.hunt = true; this.startFlankApproach(ctx); return; }
       if (chargeable && !wary) { this.startCharge(ctx); return; }
+      // lying in wait on a learned route: faint, distant footsteps do not draw it out; it lets the player come to it
+      if (this.lyingInWait(ctx) && !loud && e.kind !== 'lift-call' && e.kind !== 'panel-denied') {
+        if (this.holdSince < 0) this.holdSince = now;
+        if (now - this.holdSince < AMBUSH_HOLD && dist(h.pos, this.belief!.pos) > AMBUSH_SPRING) return;
+      }
       // flanking: belief updated, keep going round; but while it lies in wait any sound springs it
       if (flanking && this.sub !== 'regroup' && !(loud && now - this.modeStart > 1.5)) return;
       const b = this.belief!;
@@ -388,6 +423,17 @@ export class AuditorBrain implements HunterBrain {
     const liftPull = lift && (h.mode === 'search' || (h.mode === 'investigate' && this.sub !== 'hum')) && !freshPlayer;
     if (!free && !liftPull) return;
     if (e.kind === 'relay-clunk') {
+      // it was listening to the player close by and the relay right there clunks: that is where they are
+      const relay0 = ctx.level.def.relays.find((r) => r.id === e.sourceId);
+      if (relay0 && freshPlayer && h.mode === 'roam' && dist(relay0.pos, h.pos) < 20) {
+        this.hunt = false;
+        this.belief = { pos: this.snap(ctx, relay0.pos), r: 2.5, t: now, strong: false };
+        this.startInvestigate(ctx, 'direct');
+        return;
+      }
+      // learned route: it does not go to the hum; it goes ahead to where the player always goes next
+      if (h.mode === 'roam' && this.sub === 'intercept') { this.startRoam(ctx); return; }
+      if (this.interceptPlan(ctx)) { this.startRoam(ctx); return; }
       if (this.humVisited[e.sourceId] !== undefined) return;
       this.humId = e.sourceId;
       this.hunt = false;
@@ -415,7 +461,9 @@ export class AuditorBrain implements HunterBrain {
   private startRoam(ctx: HunterContext): void {
     this.setMode(ctx, 'roam', 'walk');
     this.committed = false;
-    this.goal = this.openingAmbush(ctx) ?? this.pickRoamGoal(ctx);
+    const plan = this.interceptPlan(ctx);
+    if (plan) { this.sub = 'intercept'; this.goal = plan.point; plan.since = ctx.time; }
+    else this.goal = this.pickRoamGoal(ctx);
     this.listenAt = ctx.time + 10 + ctx.random() * 14;
   }
 
@@ -429,11 +477,28 @@ export class AuditorBrain implements HunterBrain {
     if (this.sub === 'listen' || this.sub === 'ambush') {
       this.posture = 'listening';
       if (now >= this.subUntil) {
+        // out-waited on the learned route: it does not try that one again tonight
+        if (this.intercept && dist(this.intercept.point, h.pos) < 2) { this.interceptDone[this.intercept.target] = (this.interceptDone[this.intercept.target] ?? 0) + 1; this.intercept = null; }
         this.cue(ctx, 'listening-resume');
         this.sub = 'walk';
         this.goal = this.pickRoamGoal(ctx);
         this.listenAt = now + 8 + ctx.random() * 10;
       }
+      return;
+    }
+    if (this.sub === 'intercept') {
+      // on its way to wait on the learned route: brisk and silent, no clicks, no listening stops
+      this.stepDb = STEP_DB.silent;
+      const plan = this.interceptPlan(ctx);
+      if (!plan || now - plan.since > INTERCEPT_TRAVEL_LIMIT) {
+        if (plan) this.interceptDone[plan.target] = INTERCEPT_TRIES;
+        this.intercept = null; this.sub = 'walk'; this.goal = this.pickRoamGoal(ctx);
+        return;
+      }
+      this.goal = plan.point;
+      const r = this.goTo(ctx, plan.point, AUDITOR_SPEED.intercept);
+      if (r === 'fail') { this.interceptDone[plan.target] = INTERCEPT_TRIES; this.intercept = null; this.sub = 'walk'; this.goal = this.pickRoamGoal(ctx); return; }
+      if (r === 'arrived') { this.holdSince = -1; this.sub = 'ambush'; this.subUntil = now + INTERCEPT_WAIT[0] + ctx.random() * (INTERCEPT_WAIT[1] - INTERCEPT_WAIT[0]); this.cue(ctx, 'listening-stop'); }
       return;
     }
     // roaming it pads softly; in its silent phases softer still, and it does not click at all
@@ -449,13 +514,9 @@ export class AuditorBrain implements HunterBrain {
     const r = this.goal ? this.goTo(ctx, this.goal, speed) : 'arrived';
     if (r !== 'moving') {
       if (h.roomId) this.visited[h.roomId] = now;
-      // interception: before any relay is thrown, it waits on the way to the relay the player always takes first
-      const open = this.sub !== 'leave' ? this.openingAmbush(ctx) : null;
-      if (open) {
-        if (dist(open, h.pos) < 1.5) { this.sub = 'ambush'; this.subUntil = now + 40 + ctx.random() * 40; this.cue(ctx, 'listening-stop'); }
-        else { this.sub = 'walk'; this.goal = open; }
-        return;
-      }
+      // interception: it waits on the way to the relay the player always takes next
+      const plan = this.sub !== 'leave' ? this.interceptPlan(ctx) : null;
+      if (plan) { this.sub = 'intercept'; this.goal = plan.point; plan.since = now; return; }
       // it checks the places it has found the player before (learned hiding): it stands over them and listens
       if (this.checkingSpot && dist(this.checkingSpot, h.pos) < 1.5) {
         this.checkingSpot = null;
@@ -466,15 +527,18 @@ export class AuditorBrain implements HunterBrain {
       }
       const learned = this.sub !== 'leave' ? this.pickLearnedSpot(ctx) : null;
       if (learned) { this.checkingSpot = learned; this.sub = 'walk'; this.goal = learned; return; }
-      const amb = this.sub !== 'leave' ? this.pickAmbush(ctx) : null;
-      if (amb && dist(amb, h.pos) < 1.2) {
+      // arrived at the doorway it chose to wait beside: wait there
+      if (this.ambushPoint && dist(this.ambushPoint, h.pos) < 1.2) {
+        this.ambushPoint = null;
         this.sub = 'ambush';
         this.subUntil = now + 8 + ctx.random() * 8;
         this.cue(ctx, 'listening-stop');
-      } else {
-        this.sub = 'walk';
-        this.goal = amb ?? this.pickRoamGoal(ctx);
+        return;
       }
+      const amb = this.sub !== 'leave' ? this.pickAmbush(ctx) : null;
+      this.ambushPoint = amb;
+      this.sub = 'walk';
+      this.goal = amb ?? this.pickRoamGoal(ctx);
     }
   }
 
@@ -551,29 +615,54 @@ export class AuditorBrain implements HunterBrain {
     return best;
   }
 
-  /** Before any relay is heard tonight: a waiting point on the approach to the relay the player habitually takes first. */
-  private openingAmbush(ctx: HunterContext): Vec2 | null {
-    if (this.relayHeard) return null;
-    const id = favouredFirstRelay(this.mem);
-    if (!id) return null;
-    if (this.openingPoint) return this.openingPoint;
-    const relay = ctx.level.def.relays.find((r) => r.id === id);
+  /**
+   * Learned route: the relay it expects the player to throw next (from the order it heard them on previous nights)
+   * and a waiting point just outside the doorway the player takes into that relay's room, well clear of the relay.
+   */
+  private interceptPlan(ctx: HunterContext): { target: string; prev: string; point: Vec2; since: number } | null {
+    const prev = this.relaysHeard[this.relaysHeard.length - 1] ?? 'start';
+    const target = predictNextRelay(this.prior, prev, this.relaysHeard);
+    if (!target || (this.interceptDone[target] ?? 0) >= INTERCEPT_TRIES) return null;
+    if (this.intercept && this.intercept.target === target && this.intercept.prev === prev) return this.intercept;
+    const point = this.interceptPoint(ctx, target, prev);
+    if (!point) { this.interceptDone[target] = INTERCEPT_TRIES; return null; }
+    this.intercept = { target, prev, point, since: ctx.time };
+    return this.intercept;
+  }
+
+  private lyingInWait(ctx: HunterContext): boolean {
+    return ctx.hunter.mode === 'roam' && this.sub === 'ambush' && this.intercept !== null && dist(this.intercept.point, ctx.hunter.pos) < 2;
+  }
+
+  private interceptPoint(ctx: HunterContext, target: string, prev: string): Vec2 | null {
+    const def = ctx.level.def;
+    const relay = def.relays.find((r) => r.id === target);
     if (!relay) return null;
-    // the doorway into the relay's room it has heard the player use most (else the one nearest the lift lobby)
-    const doors = ctx.level.def.doorways.filter((d) => (d.a === relay.roomId || d.b === relay.roomId) && !d.door?.locked);
-    if (!doors.length) return null;
-    const lobby = ctx.level.def.lift.panelPos;
-    doors.sort((a, b) => (this.mem.doors[b.id] ?? 0) - (this.mem.doors[a.id] ?? 0) || dist(a.at, lobby) - dist(b.at, lobby));
-    const d = doors[0]!;
-    // stand outside the room, a little off the doorway, well clear of the relay (no camping)
-    const outer = d.a === relay.roomId ? d.b : d.a;
-    const room = ctx.level.def.rooms.find((r) => r.id === outer)!.rect;
-    const c = { x: (room.x0 + room.x1) / 2, z: (room.z0 + room.z1) / 2 };
-    const dir = norm({ x: c.x - d.at.x, z: c.z - d.at.z });
-    let p = this.snap(ctx, { x: d.at.x + dir.x * 2, z: d.at.z + dir.z * 2 });
-    for (let k = 3; k < 8 && dist(p, relay.pos) < CAMP_RADIUS + 1.5; k++) p = this.snap(ctx, { x: d.at.x + dir.x * k, z: d.at.z + dir.z * k });
-    this.openingPoint = p;
-    return p;
+    const lobby = def.rooms.find((r) => r.id === def.lift.lobbyRoomId)!.rect;
+    const from = def.relays.find((r) => r.id === prev)?.pos ?? { x: (lobby.x0 + lobby.x1) / 2, z: (lobby.z0 + lobby.z1) / 2 };
+    // the doorway into the relay's room on the player's way there (shortest route from where they were, or the one it heard them use)
+    let best: { i: number; cost: number } | null = null;
+    def.doorways.forEach((d, i) => {
+      if ((d.a !== relay.roomId && d.b !== relay.roomId) || d.door?.locked) return;
+      const path = ctx.findPath(from, d.at);
+      if (!path) return;
+      const cost = pathLen(from, path) + dist(d.at, relay.pos) - 3 * Math.min(5, this.prior.doors[d.id] ?? 0);
+      if (!best || cost < best.cost) best = { i, cost };
+    });
+    if (!best) return null;
+    const bi = (best as { i: number }).i;
+    const d = def.doorways[bi]!;
+    const n = ctx.level.doorFrames[bi]!.normal; // a -> b
+    const out = d.b === relay.roomId ? { x: -n.x, z: -n.z } : { x: n.x, z: n.z };
+    const side = ctx.random() < 0.5 ? -1 : 1;
+    const lat = { x: -out.z * side, z: out.x * side };
+    const avoid = this.objectivePoints(ctx);
+    // beside the doorway on the outside, stepping further out until it is well clear of every relay and the lift panel
+    for (let k = 1.6; k <= 8; k += 0.8) {
+      const p = this.snap(ctx, { x: d.at.x + out.x * k + lat.x * 1.3, z: d.at.z + out.z * k + lat.z * 1.3 });
+      if (avoid.every((a) => dist(a, p) >= CAMP_RADIUS + 1.5) && roomAt(ctx.level, p)?.id !== relay.roomId) return p;
+    }
+    return null;
   }
 
   /** Interception: sometimes wait beside a doorway it has learned the player favours. */
@@ -1063,6 +1152,7 @@ export class AuditorBrain implements HunterBrain {
   deserialize(data: JsonValue): void {
     const m = parseMemory(data);
     this.mem = m ? decayForNewNight(m) : emptyMemory();
+    this.prior = JSON.parse(JSON.stringify(this.mem)) as MemoryData;
     this.priorRooms = { ...this.mem.rooms };
     this.priorFound = this.mem.found.map((s) => ({ ...s }));
   }

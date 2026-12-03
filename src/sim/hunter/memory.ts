@@ -40,6 +40,11 @@ export interface MemoryData {
   cadence: Record<CadenceClass, number>;
   /** relay id -> how often it was the first relay it heard thrown in a night (additive field; absent in older blobs) */
   firstRelay: Record<string, number>;
+  /**
+   * "prev>next" -> how often it heard relay `next` thrown right after `prev` ('start' = the first of the night).
+   * Learned only from relay clunks it heard (additive field; absent in older blobs).
+   */
+  relaySeq: Record<string, number>;
 }
 
 // ---- caps and rates
@@ -47,6 +52,7 @@ export const ROOM_CAP = 40;
 export const DOOR_CAP = 25;
 export const SPOT_MAX = 8;
 export const FIRST_RELAY_CAP = 10;
+export const RELAY_SEQ_CAP = 4;
 export const SPOT_N_CAP = 6;
 export const SPOT_MERGE_RADIUS = 2.5;
 /** per-night decay of every learned value (new night = deserialize) */
@@ -60,7 +66,7 @@ export const STAGGER_EXPOSURE_CAP = (STAGGER_FRESH - STAGGER_FLOOR) / STAGGER_LE
 export const CADENCE_RECOVERY = 0.25;
 
 export function emptyMemory(): MemoryData {
-  return { v: MEMORY_VERSION, brain: 'auditor', nights: 0, rooms: {}, doors: {}, lost: [], found: [], cadence: { rapid: 0, measured: 0, single: 0 }, firstRelay: {} };
+  return { v: MEMORY_VERSION, brain: 'auditor', nights: 0, rooms: {}, doors: {}, lost: [], found: [], cadence: { rapid: 0, measured: 0, single: 0 }, firstRelay: {}, relaySeq: {} };
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -98,6 +104,7 @@ export function parseMemory(json: unknown): MemoryData | null {
     m.lost = parseSpots(json.lost);
     m.found = parseSpots(json.found);
     m.firstRelay = parseCounts(json.firstRelay, FIRST_RELAY_CAP);
+    m.relaySeq = parseCounts(json.relaySeq, RELAY_SEQ_CAP);
     if (isObj(json.cadence)) for (const c of CADENCE_CLASSES) m.cadence[c] = finite(json.cadence[c], 0, STAGGER_EXPOSURE_CAP) ?? 0;
     return m;
   } catch {
@@ -120,7 +127,7 @@ export function decayForNewNight(m: MemoryData): MemoryData {
     v: MEMORY_VERSION, brain: 'auditor', nights: m.nights + 1,
     rooms: counts(m.rooms), doors: counts(m.doors), lost: spots(m.lost), found: spots(m.found),
     cadence: { rapid: r3(m.cadence.rapid * d), measured: r3(m.cadence.measured * d), single: r3(m.cadence.single * d) },
-    firstRelay: counts(m.firstRelay),
+    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq),
   };
 }
 
@@ -135,7 +142,7 @@ export function toJson(m: MemoryData): JsonValue {
     v: MEMORY_VERSION, brain: 'auditor', nights: m.nights,
     rooms: counts(m.rooms), doors: counts(m.doors), lost: spots(m.lost), found: spots(m.found),
     cadence: { rapid: r3(m.cadence.rapid), measured: r3(m.cadence.measured), single: r3(m.cadence.single) },
-    firstRelay: counts(m.firstRelay),
+    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq),
   };
 }
 
@@ -170,10 +177,30 @@ export function learnCadence(m: MemoryData, c: CadenceClass): void {
 export const AMBUSH_DOOR_MIN = 2;
 export const FIRST_RELAY_MIN = 1.2;
 export const LEARNED_SPOT_MIN = 0.6;
+/** a relay sequence step it acts on: heard on most of the last ~3 nights (one bump a night decays 0.6/night) */
+export const RELAY_SEQ_MIN = 0.9;
+/** and it must be the clear habit after `prev` */
+export const RELAY_SEQ_SHARE = 0.6;
+/**
+ * The relay it expects the player to throw after `prev` ('start' = first of the night), if it has learned a habit,
+ * skipping relays already heard tonight.
+ */
+export function predictNextRelay(m: MemoryData, prev: string, heard: readonly string[] = []): string | null {
+  const c: Record<string, number> = {};
+  for (const k of Object.keys(m.relaySeq)) {
+    const i = k.indexOf('>');
+    if (i < 0 || k.slice(0, i) !== prev) continue;
+    const next = k.slice(i + 1);
+    if (!heard.includes(next)) c[next] = m.relaySeq[k]!;
+  }
+  // older blobs only know the first relay
+  if (prev === 'start' && !Object.keys(c).length) for (const k of Object.keys(m.firstRelay)) if (!heard.includes(k)) c[k] = m.firstRelay[k]! * (RELAY_SEQ_MIN / FIRST_RELAY_MIN);
+  const t = topKey(c);
+  return t && t[1] >= RELAY_SEQ_MIN && share(c, t[0]) >= RELAY_SEQ_SHARE ? t[0] : null;
+}
 /** the relay it expects the player to take first, if it has learned one */
 export function favouredFirstRelay(m: MemoryData): string | null {
-  const t = topKey(m.firstRelay);
-  return t && t[1] >= FIRST_RELAY_MIN && share(m.firstRelay, t[0]) >= 0.5 ? t[0] : null;
+  return predictNextRelay(m, 'start');
 }
 /** doorways it ambushes at, strongest first */
 export function ambushDoors(m: MemoryData): string[] {
@@ -192,40 +219,63 @@ export function topKey(c: Record<string, number>): [string, number] | null {
   return best;
 }
 
+/** room patrol bias the Auditor's roam acts on (pickRoamGoal weights rooms by learned share) */
+export const ROOM_LEARNED_MIN = 3;
+export const ROOM_LEARNED_SHARE = 0.12;
+/** a cadence is reported once it has cost this much stagger; "no longer stops it" once at most this long */
+export const CADENCE_REPORT_MIN = 1.5;
+export const CADENCE_SHRUG = 1.3;
+
 /**
- * 3-5 plain-English lines about what the Auditor has learned (debug overlay, death screen).
+ * 3-5 plain-English lines about what the Auditor has learned (debug overlay, death screen): a header, then up to
+ * 4 specific lines. Each specific line is printed only when the matching value, as the NEXT night will load it
+ * (after the per-night decay), is over the threshold the Auditor acts on.
  * Accepts the raw stored JSON; a corrupt blob reads as "remembers nothing".
  */
 export function describeMemory(json: unknown, level: LevelDef = LEVEL_M1): string[] {
-  const m = parseMemory(json);
-  const roomName = (id: string): string => level.rooms.find((r) => r.id === id)?.name.replace(/\s*\(.*\)$/, '') ?? id;
+  const raw = parseMemory(json);
+  const name = (id: string): string => level.rooms.find((r) => r.id === id)?.name.replace(/\s*\(.*\)$/, '') ?? id;
+  const the = (id: string): string => { const n = name(id); return /^the /i.test(n) ? n.replace(/^The /, 'the ') : `the ${n}`; };
   const roomOf = (p: Vec2): string | null => {
     const r = level.rooms.find((q) => p.x >= q.rect.x0 && p.x <= q.rect.x1 && p.z >= q.rect.z0 && p.z <= q.rect.z1);
-    return r ? r.name.replace(/\s*\(.*\)$/, '') : null;
+    return r ? r.id : null;
   };
-  if (!m) return ['It remembers nothing of you.', 'It hunts by sound alone.', 'Every shot tells it where you are.'];
-  // each line corresponds to a learned value that is over the threshold the Auditor actually acts on
+  if (!raw) return ['It remembers nothing of you.', 'It hunts by sound alone.', 'Every shot tells it where you are.'];
+  const head = raw.nights === 0 ? 'This is its first night with you.' : `It has hunted you for ${raw.nights} night${raw.nights === 1 ? '' : 's'}.`;
+  // what the next night acts on
+  const m = decayForNewNight(raw);
   const lines: string[] = [];
-  lines.push(m.nights === 0 ? 'This is its first night with you.' : `It has hunted you for ${m.nights} night${m.nights === 1 ? '' : 's'}.`);
-  const fr = favouredFirstRelay(m);
-  if (fr) { const r = level.relays.find((x) => x.id === fr); if (r) lines.push(`It waits near the ${roomName(r.roomId)} at the start: you always go there first.`); }
-  const doors = ambushDoors(m);
-  if (doors.length) {
-    const d = level.doorways.find((x) => x.id === doors[0]);
-    if (d) lines.push(`It lies in wait at the doorway between the ${roomName(d.a)} and the ${roomName(d.b)}.`);
+  const relayRoom = (id: string): string | null => level.relays.find((x) => x.id === id)?.roomId ?? null;
+  // learned route: where it goes ahead of the player (interception)
+  const first = predictNextRelay(m, 'start');
+  const fr = first ? relayRoom(first) : null;
+  if (first && fr) {
+    lines.push(`It waits near ${the(fr)}. You always go there first.`);
+    const second = predictNextRelay(m, first, [first]);
+    const sr = second ? relayRoom(second) : null;
+    if (sr) lines.push(`After ${the(fr)}, it goes ahead of you to ${the(sr)}.`);
   }
+  // learned hiding / kill places (searched first, patrolled)
   const spots = [...m.found.map((s) => ({ ...s, n: s.n * 1.5 })), ...m.lost].filter((s) => s.n >= LEARNED_SPOT_MIN).sort((a, b) => b.n - a.n);
-  const s0 = spots[0];
-  if (s0) { const rn = roomOf(s0); if (rn) lines.push(`When it loses you, it checks the ${rn} first.`); }
+  const s0 = spots[0] ? roomOf(spots[0]) : null;
+  if (s0) lines.push(`When it loses you, it checks ${the(s0)} first.`);
+  // firing cadence
   let worst: CadenceClass | null = null;
-  for (const c of CADENCE_CLASSES) if (m.cadence[c] >= 1.5 && (!worst || m.cadence[c] > m.cadence[worst])) worst = c;
+  for (const c of CADENCE_CLASSES) if (STAGGER_FRESH - staggerFor(m, c) >= STAGGER_LEARN_RATE * CADENCE_REPORT_MIN && (!worst || m.cadence[c] > m.cadence[worst])) worst = c;
   if (worst) {
-    const label = worst === 'rapid' ? 'Rapid fire' : worst === 'measured' ? 'Measured shots' : 'Single shots';
-    lines.push(`${label} stagger it for ${staggerFor(m, worst).toFixed(1)} s now, not ${STAGGER_FRESH.toFixed(1)} s.`);
+    const label = worst === 'rapid' ? 'Rapid fire' : worst === 'measured' ? 'Measured fire' : 'A single shot';
+    const st = staggerFor(m, worst);
+    lines.push(st <= CADENCE_SHRUG ? `${label} no longer stops it for long.` : `${label} staggers it for ${st.toFixed(1)} s now, not ${STAGGER_FRESH.toFixed(1)} s.`);
   }
+  // doorway waits
+  const doors = ambushDoors(m);
+  const d = doors.length ? level.doorways.find((x) => x.id === doors[0]) : undefined;
+  if (d) lines.push(`It lies in wait at the doorway between ${the(d.a)} and ${the(d.b)}.`);
+  // patrol bias
   const tr = topKey(m.rooms);
-  if (tr && tr[1] >= 3 && share(m.rooms, tr[0]) >= 0.12) lines.push(`It patrols the ${roomName(tr[0])}: you favour it.`);
-  if (lines.length < 3) lines.push('It does not know your habits yet.');
-  if (lines.length < 3) lines.push('Every shot tells it where you are.');
-  return lines.slice(0, 5);
+  if (tr && tr[1] >= ROOM_LEARNED_MIN && share(m.rooms, tr[0]) >= ROOM_LEARNED_SHARE) lines.push(`It has learned ${the(tr[0])}.`);
+  const out = [head, ...lines.slice(0, 4)];
+  if (out.length < 3) out.push('It does not know your habits yet.');
+  if (out.length < 3) out.push('Every shot tells it where you are.');
+  return out;
 }

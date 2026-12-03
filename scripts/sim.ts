@@ -97,7 +97,12 @@ if (nights <= 1) {
     control.push(runEpisode(makeBot(botName, seed), { seed, maxSeconds }));
   }
   const wLast = perNight[nights - 1]!.filter((r) => r.outcome === 'won').length, wCtl = control.filter((r) => r.outcome === 'won').length;
-  console.log(`night ${nights} with memory ${pct(wLast, runs)}  vs  same seeds, fresh memory ${pct(wCtl, runs)}`);
+  const se = (w: number): string => (100 * Math.sqrt((w / runs) * (1 - w / runs) / runs)).toFixed(1);
+  // paired difference (same seeds and bots): standard error from the per-seed differences
+  const diffs = perNight[nights - 1]!.map((r, i) => (r.outcome === 'won' ? 1 : 0) - (control[i]!.outcome === 'won' ? 1 : 0));
+  const md = diffs.reduce((a, b) => a + b, 0) / runs;
+  const sd = runs > 1 ? Math.sqrt(diffs.reduce((a, b) => a + (b - md) ** 2, 0) / (runs - 1) / runs) : 0;
+  console.log(`night ${nights} with memory ${pct(wLast, runs)} ±${se(wLast)}  vs  same seeds, fresh memory ${pct(wCtl, runs)} ±${se(wCtl)}   ratio ${wCtl ? (wLast / wCtl).toFixed(2) : 'n/a'}  paired diff ${(md * 100).toFixed(1)} ±${(sd * 100).toFixed(1)} pp`);
   report('night 1', perNight[0]!);
   report(`night ${nights} (memory carried)`, perNight[nights - 1]!);
   report(`night ${nights} seeds, fresh memory (control)`, control);
