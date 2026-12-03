@@ -8,7 +8,7 @@
  */
 import { createAudio } from '../audio';
 import { createRenderer } from '../render';
-import { createWorld, DT, getLevel, serializeMemory, step, type JsonValue, type SimEvent, type World } from '../sim';
+import { createWorld, DT, getLevel, makeInput, serializeMemory, step, type Input, type JsonValue, type SimEvent, type World } from '../sim';
 import { createUI } from '../ui';
 import { createDebugOverlay, type DebugOverlay } from '../ui/debug-overlay';
 import type { AudioEngine, Renderer, Screen, UI } from './contracts';
@@ -24,6 +24,8 @@ export interface GameOptions {
   /** skip the title and pointer-lock requirement (automation) */
   autostart: boolean;
   debug: boolean;
+  /** ?debug=1 only: builds a per-night input driver (a bot) that replaces the keyboard/mouse. See main.ts. */
+  botDriver?: () => (world: World, lastEvents: SimEvent[]) => Input;
 }
 
 /** A start-up failure with a player-facing explanation. main.ts shows it instead of a black page. */
@@ -70,6 +72,9 @@ export class Game {
   readonly overlay: DebugOverlay | null = null;
   private dprQuery: MediaQueryList | null = null;
   private dead = false;
+  /** debug bot driver for the current world (null = human) */
+  private driver: ((world: World, lastEvents: SimEvent[]) => Input) | null = null;
+  private lastTickEvents: SimEvent[] = [];
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly opts: GameOptions) {
     this.seed = opts.seed;
@@ -138,6 +143,8 @@ export class Game {
     this.acc = 0;
     this.frameEvents = [];
     this.input.reset();
+    this.lastTickEvents = [];
+    this.driver = this.opts.debug && this.opts.botDriver ? this.opts.botDriver() : null;
   }
 
   applySettings(s: Settings): void {
@@ -296,7 +303,9 @@ export class Game {
   }
 
   private tick(first: boolean): SimEvent[] {
-    const ev = step(this.world, this.input.sample(first));
+    const sampled = this.input.sample(first);
+    const ev = step(this.world, this.driver ? makeInput(this.driver(this.world, this.lastTickEvents)) : sampled);
+    this.lastTickEvents = ev;
     if (this.world.phase !== 'playing' && (this.screen === 'playing' || this.screen === 'paused')) {
       this.persistMemory();
       if (this.world.phase === 'dead') recordDeath(); else recordWin(this.world.stats.winTime || this.world.time);

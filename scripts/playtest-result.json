@@ -1,0 +1,3483 @@
+[
+ {
+  "seed": 1,
+  "outcome": "dead",
+  "time": 42.5,
+  "shots": 5,
+  "hits": 4,
+  "relays": 1,
+  "botDriven": true,
+  "wallS": 189,
+  "heap0": 96301777,
+  "heapEnd": 111540474,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 107793896,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 41
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 6.400000000372529,
+     "frameMs": 746.8000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 104738341,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 5,
+     "buffersBuilt": 55
+    },
+    "render": {
+     "calls": 148,
+     "tris": 36289,
+     "cpuMs": 2.400000000372529,
+     "frameMs": 750.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 108194307,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 109
+    },
+    "render": {
+     "calls": 158,
+     "tris": 36063,
+     "cpuMs": 9.700000001117587,
+     "frameMs": 1017.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 33.3,
+    "heap": 104980588,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 3,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 170
+    },
+    "render": {
+     "calls": 130,
+     "tris": 58613,
+     "cpuMs": 7.900000000372529,
+     "frameMs": 1009.7999999988824,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [
+   "relay-hold",
+   "charge",
+   "first-shot",
+   "shot-near",
+   "stagger",
+   "death-150ms/700ms/1600ms",
+   "death-screen"
+  ],
+  "problems": [
+   "warning: [.WebGL-0x3684003bac00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+   "warning: [.WebGL-0x3684003bac00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ],
+  "problemCount": 3,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "dead",
+   "time": 42.5,
+   "shots": 5,
+   "hits": 4,
+   "relays": 1
+  },
+  "nodeHeadless": {
+   "outcome": "dead",
+   "time": 42.5,
+   "relays": 1,
+   "shots": 5,
+   "hits": 4
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 2,
+  "outcome": "won",
+  "time": 238.9,
+  "shots": 4,
+  "hits": 3,
+  "relays": 3,
+  "botDriven": true,
+  "wallS": 528,
+  "heap0": 96665801,
+  "heapEnd": 103138586,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 107899432,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 4,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 42
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 4.200000001117587,
+     "frameMs": 904,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 107831743,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 47
+    },
+    "render": {
+     "calls": 138,
+     "tris": 35993,
+     "cpuMs": 6,
+     "frameMs": 979.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 107607395,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 94
+    },
+    "render": {
+     "calls": 50,
+     "tris": 27651,
+     "cpuMs": 9.5,
+     "frameMs": 1112.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 33.3,
+    "heap": 111875620,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 128
+    },
+    "render": {
+     "calls": 130,
+     "tris": 58613,
+     "cpuMs": 8.5,
+     "frameMs": 1232.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 43.3,
+    "heap": 103655984,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 5,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 148
+    },
+    "render": {
+     "calls": 113,
+     "tris": 53099,
+     "cpuMs": 7.099999999627471,
+     "frameMs": 1153,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 54.1,
+    "heap": 111540845,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 191
+    },
+    "render": {
+     "calls": 103,
+     "tris": 52967,
+     "cpuMs": 12,
+     "frameMs": 1764,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 66.1,
+    "heap": 119596785,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 215
+    },
+    "render": {
+     "calls": 84,
+     "tris": 48097,
+     "cpuMs": 5.399999998509884,
+     "frameMs": 1360.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 76.1,
+    "heap": 107726381,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 236
+    },
+    "render": {
+     "calls": 51,
+     "tris": 41007,
+     "cpuMs": 2.099999999627471,
+     "frameMs": 1743.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 86.1,
+    "heap": 104565621,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 252
+    },
+    "render": {
+     "calls": 38,
+     "tris": 35777,
+     "cpuMs": 5.700000001117587,
+     "frameMs": 1545.2999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 96.1,
+    "heap": 106294677,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 267
+    },
+    "render": {
+     "calls": 160,
+     "tris": 53407,
+     "cpuMs": 23.40000000037253,
+     "frameMs": 1240.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 106.1,
+    "heap": 104315786,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 288
+    },
+    "render": {
+     "calls": 116,
+     "tris": 38757,
+     "cpuMs": 3.099999999627471,
+     "frameMs": 1277.7999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 116.1,
+    "heap": 105380122,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 306
+    },
+    "render": {
+     "calls": 61,
+     "tris": 28047,
+     "cpuMs": 2,
+     "frameMs": 649.6999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 126.1,
+    "heap": 104315642,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 316
+    },
+    "render": {
+     "calls": 54,
+     "tris": 51105,
+     "cpuMs": 7.099999999627471,
+     "frameMs": 1294.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 136.1,
+    "heap": 106396627,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 347
+    },
+    "render": {
+     "calls": 114,
+     "tris": 33227,
+     "cpuMs": 18.90000000037253,
+     "frameMs": 1971.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 146.1,
+    "heap": 105294663,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 116,
+     "tris": 56593,
+     "cpuMs": 7,
+     "frameMs": 1470.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 156.1,
+    "heap": 102846383,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 88,
+     "tris": 55389,
+     "cpuMs": 10,
+     "frameMs": 1856.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 166.1,
+    "heap": 102863731,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 131,
+     "tris": 58489,
+     "cpuMs": 6.099999999627471,
+     "frameMs": 798.6999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 176.1,
+    "heap": 102961583,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 128,
+     "tris": 35075,
+     "cpuMs": 15.900000000372529,
+     "frameMs": 1211.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 186.1,
+    "heap": 102986359,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 92,
+     "tris": 30669,
+     "cpuMs": 10.400000000372529,
+     "frameMs": 1430.2999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 196.1,
+    "heap": 102825847,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 137,
+     "tris": 34601,
+     "cpuMs": 4.699999999254942,
+     "frameMs": 1400,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 206.1,
+    "heap": 102810843,
+    "audio": {
+     "state": "running",
+     "voices": 4,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 78,
+     "tris": 32719,
+     "cpuMs": 9.600000001490116,
+     "frameMs": 1410.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 216.1,
+    "heap": 102964919,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 164,
+     "tris": 60989,
+     "cpuMs": 4.300000000745058,
+     "frameMs": 699.2999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 226.1,
+    "heap": 103081519,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 69,
+     "tris": 56367,
+     "cpuMs": 4.5,
+     "frameMs": 1268.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 236.1,
+    "heap": 103120095,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 169,
+     "tris": 61915,
+     "cpuMs": 12.699999999254942,
+     "frameMs": 887.3000000007451,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [
+   "relay-hold",
+   "first-shot",
+   "win-screen"
+  ],
+  "problems": [
+   "warning: [.WebGL-0x3684003b6c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels"
+  ],
+  "problemCount": 1,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "won",
+   "time": 238.9,
+   "shots": 4,
+   "hits": 3,
+   "relays": 3
+  },
+  "nodeHeadless": {
+   "outcome": "won",
+   "time": 238.9,
+   "relays": 3,
+   "shots": 4,
+   "hits": 3
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 3,
+  "outcome": "dead",
+  "time": 222.6,
+  "shots": 6,
+  "hits": 3,
+  "relays": 3,
+  "botDriven": true,
+  "wallS": 491,
+  "heap0": 94661493,
+  "heapEnd": 102863729,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 102297665,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 0,
+     "sustained": 0,
+     "reverbSlots": 1,
+     "buffersBuilt": 35
+    },
+    "render": {
+     "calls": 187,
+     "tris": 38105,
+     "cpuMs": 10.300000000745058,
+     "frameMs": 1860.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 118614367,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 46
+    },
+    "render": {
+     "calls": 171,
+     "tris": 41063,
+     "cpuMs": 8.400000000372529,
+     "frameMs": 928.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 108635899,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 81
+    },
+    "render": {
+     "calls": 82,
+     "tris": 32509,
+     "cpuMs": 7.100000001490116,
+     "frameMs": 1284,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 110937887,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 116
+    },
+    "render": {
+     "calls": 133,
+     "tris": 35169,
+     "cpuMs": 4,
+     "frameMs": 1017,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 112270016,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 159
+    },
+    "render": {
+     "calls": 175,
+     "tris": 76985,
+     "cpuMs": 25.59999999962747,
+     "frameMs": 1407.6000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 106991208,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 178
+    },
+    "render": {
+     "calls": 101,
+     "tris": 72681,
+     "cpuMs": 8.299999998882413,
+     "frameMs": 1999.2000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 109239828,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 227
+    },
+    "render": {
+     "calls": 84,
+     "tris": 70863,
+     "cpuMs": 2.5,
+     "frameMs": 1763,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 112896200,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 329
+    },
+    "render": {
+     "calls": 45,
+     "tris": 61261,
+     "cpuMs": 5.599999999627471,
+     "frameMs": 1245.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 82,
+    "heap": 103909060,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 343
+    },
+    "render": {
+     "calls": 192,
+     "tris": 78301,
+     "cpuMs": 5.700000001117587,
+     "frameMs": 1276.199999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 92,
+    "heap": 103932136,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 354
+    },
+    "render": {
+     "calls": 107,
+     "tris": 72307,
+     "cpuMs": 420.7999999988824,
+     "frameMs": 1079.2000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 102,
+    "heap": 104323392,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 4,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 362
+    },
+    "render": {
+     "calls": 80,
+     "tris": 53453,
+     "cpuMs": 2.900000000372529,
+     "frameMs": 1629.199999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 112,
+    "heap": 102295992,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 61,
+     "tris": 51563,
+     "cpuMs": 3,
+     "frameMs": 1131.3999999985099,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 122,
+    "heap": 102325204,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 127,
+     "tris": 61039,
+     "cpuMs": 20.09999999962747,
+     "frameMs": 649.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 132,
+    "heap": 102369897,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 3,
+     "peakVoices": 4,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 107,
+     "tris": 32197,
+     "cpuMs": 6.800000000745058,
+     "frameMs": 948.6999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 142,
+    "heap": 102333017,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 101,
+     "tris": 32383,
+     "cpuMs": 2.5,
+     "frameMs": 844.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 152,
+    "heap": 102366497,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 141,
+     "tris": 35273,
+     "cpuMs": 3.800000000745058,
+     "frameMs": 1530.699999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 162,
+    "heap": 102449421,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 96,
+     "tris": 29481,
+     "cpuMs": 3.699999999254942,
+     "frameMs": 1490.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 172,
+    "heap": 102326653,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 84,
+     "tris": 29011,
+     "cpuMs": 10.099999999627471,
+     "frameMs": 1705.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 182,
+    "heap": 102429009,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 49427,
+     "cpuMs": 2.5,
+     "frameMs": 1553.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 192,
+    "heap": 102420853,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 44,
+     "tris": 25887,
+     "cpuMs": 6.199999999254942,
+     "frameMs": 879.3000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 202,
+    "heap": 102409601,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 44,
+     "tris": 25887,
+     "cpuMs": 5.600000001490116,
+     "frameMs": 1756.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 213.8,
+    "heap": 102704270,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 103,
+     "tris": 57471,
+     "cpuMs": 26.800000000745058,
+     "frameMs": 1513.5999999996275,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [
+   "lift-open"
+  ],
+  "problems": [],
+  "problemCount": 0,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "dead",
+   "time": 222.6,
+   "shots": 6,
+   "hits": 3,
+   "relays": 3
+  },
+  "nodeHeadless": {
+   "outcome": "dead",
+   "time": 222.6,
+   "relays": 3,
+   "shots": 6,
+   "hits": 3
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 4,
+  "outcome": "won",
+  "time": 338.5,
+  "shots": 4,
+  "hits": 4,
+  "relays": 3,
+  "botDriven": true,
+  "wallS": 666,
+  "heap0": 100788913,
+  "heapEnd": 102835770,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 100947760,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 42
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 7.599999999627471,
+     "frameMs": 1733.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 109774895,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 54
+    },
+    "render": {
+     "calls": 171,
+     "tris": 41063,
+     "cpuMs": 6.199999999254942,
+     "frameMs": 1535.7000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 104802523,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 84
+    },
+    "render": {
+     "calls": 82,
+     "tris": 32509,
+     "cpuMs": 5.699999999254942,
+     "frameMs": 1781.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 105897252,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 112
+    },
+    "render": {
+     "calls": 133,
+     "tris": 58697,
+     "cpuMs": 3,
+     "frameMs": 1734.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 107287572,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 127
+    },
+    "render": {
+     "calls": 162,
+     "tris": 61067,
+     "cpuMs": 5058.5,
+     "frameMs": 1572,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 104110960,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 143
+    },
+    "render": {
+     "calls": 205,
+     "tris": 77273,
+     "cpuMs": 9.099999999627471,
+     "frameMs": 1823.7000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 108172468,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 180
+    },
+    "render": {
+     "calls": 189,
+     "tris": 75837,
+     "cpuMs": 19.90000000037253,
+     "frameMs": 1569.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 108403840,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 194
+    },
+    "render": {
+     "calls": 161,
+     "tris": 61067,
+     "cpuMs": 4.599999999627471,
+     "frameMs": 1462.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 82,
+    "heap": 112962676,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 225
+    },
+    "render": {
+     "calls": 186,
+     "tris": 75691,
+     "cpuMs": 12,
+     "frameMs": 728.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 92,
+    "heap": 108136996,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 300
+    },
+    "render": {
+     "calls": 181,
+     "tris": 77213,
+     "cpuMs": 19.90000000037253,
+     "frameMs": 2203.7999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 102,
+    "heap": 103885800,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 311
+    },
+    "render": {
+     "calls": 54,
+     "tris": 25393,
+     "cpuMs": 2.5,
+     "frameMs": 959.6000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 112,
+    "heap": 104615888,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 322
+    },
+    "render": {
+     "calls": 102,
+     "tris": 68585,
+     "cpuMs": 7.199999999254942,
+     "frameMs": 1208.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 122,
+    "heap": 104246904,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 338
+    },
+    "render": {
+     "calls": 57,
+     "tris": 64091,
+     "cpuMs": 20.5,
+     "frameMs": 1273.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 132,
+    "heap": 105271308,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 359
+    },
+    "render": {
+     "calls": 46,
+     "tris": 61333,
+     "cpuMs": 2.799999998882413,
+     "frameMs": 703.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 142,
+    "heap": 103171920,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 39,
+     "tris": 59287,
+     "cpuMs": 8.199999999254942,
+     "frameMs": 1234.199999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 152,
+    "heap": 102624032,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 132,
+     "tris": 75493,
+     "cpuMs": 6.399999998509884,
+     "frameMs": 922.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 162,
+    "heap": 102556576,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 196,
+     "tris": 78997,
+     "cpuMs": 3.5,
+     "frameMs": 829.6999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 172,
+    "heap": 102590676,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 124,
+     "tris": 75697,
+     "cpuMs": 5.399999998509884,
+     "frameMs": 1061.1000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 182,
+    "heap": 102554520,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 116,
+     "tris": 62149,
+     "cpuMs": 5.099999999627471,
+     "frameMs": 1017.8000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 192,
+    "heap": 102600520,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 92,
+     "tris": 32837,
+     "cpuMs": 8.200000001117587,
+     "frameMs": 815.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 202,
+    "heap": 102588296,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 73,
+     "tris": 29699,
+     "cpuMs": 3.800000000745058,
+     "frameMs": 735.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 212,
+    "heap": 102670532,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 126,
+     "tris": 58899,
+     "cpuMs": 6.900000000372529,
+     "frameMs": 1196.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 222,
+    "heap": 102622397,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 126,
+     "tris": 35891,
+     "cpuMs": 4,
+     "frameMs": 1163.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 232,
+    "heap": 102712025,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 128,
+     "tris": 57127,
+     "cpuMs": 6,
+     "frameMs": 1172.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 242,
+    "heap": 102628965,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 103,
+     "tris": 55995,
+     "cpuMs": 7.600000001490116,
+     "frameMs": 814.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 252,
+    "heap": 102626629,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 122,
+     "tris": 56659,
+     "cpuMs": 2.699999999254942,
+     "frameMs": 1706.6000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 262,
+    "heap": 102689825,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 139,
+     "tris": 58237,
+     "cpuMs": 9.099999999627471,
+     "frameMs": 601,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 272,
+    "heap": 102665745,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 8,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 145,
+     "tris": 58407,
+     "cpuMs": 3.799999998882413,
+     "frameMs": 697.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 282,
+    "heap": 102719541,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25959,
+     "cpuMs": 2.599999999627471,
+     "frameMs": 799,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 292,
+    "heap": 102723933,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 46,
+     "tris": 49499,
+     "cpuMs": 10.699999999254942,
+     "frameMs": 901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 302,
+    "heap": 102794889,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 46,
+     "tris": 49499,
+     "cpuMs": 4.199999999254942,
+     "frameMs": 739.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 312,
+    "heap": 102842538,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 82,
+     "tris": 56205,
+     "cpuMs": 2.799999998882413,
+     "frameMs": 1369.7000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 322,
+    "heap": 102802806,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 142,
+     "tris": 58417,
+     "cpuMs": 3.900000000372529,
+     "frameMs": 1450.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 332,
+    "heap": 102849514,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 8,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 100,
+     "tris": 33671,
+     "cpuMs": 6.400000000372529,
+     "frameMs": 1280.2000000011176,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [],
+  "problems": [],
+  "problemCount": 0,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "won",
+   "time": 338.5,
+   "shots": 4,
+   "hits": 4,
+   "relays": 3
+  },
+  "nodeHeadless": {
+   "outcome": "won",
+   "time": 323.4,
+   "relays": 3,
+   "shots": 3,
+   "hits": 3
+  },
+  "match": true,
+  "nodeMatch": false
+ },
+ {
+  "seed": 5,
+  "outcome": "won",
+  "time": 249.9,
+  "shots": 2,
+  "hits": 2,
+  "relays": 3,
+  "botDriven": true,
+  "wallS": 433,
+  "heap0": 105319197,
+  "heapEnd": 102798322,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 107332556,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 41
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 18.699999999254942,
+     "frameMs": 1304.800000000745,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 110772807,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 45
+    },
+    "render": {
+     "calls": 138,
+     "tris": 35993,
+     "cpuMs": 15.400000000372529,
+     "frameMs": 762,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 112399351,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 78
+    },
+    "render": {
+     "calls": 76,
+     "tris": 29691,
+     "cpuMs": 2.900000000372529,
+     "frameMs": 1206.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 106084120,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 112
+    },
+    "render": {
+     "calls": 134,
+     "tris": 58709,
+     "cpuMs": 11.300000000745058,
+     "frameMs": 923.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 107321024,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 137
+    },
+    "render": {
+     "calls": 144,
+     "tris": 60383,
+     "cpuMs": 2057.199999999255,
+     "frameMs": 917.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 108736104,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 183
+    },
+    "render": {
+     "calls": 202,
+     "tris": 60553,
+     "cpuMs": 6.900000000372529,
+     "frameMs": 1110,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 113293296,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 216
+    },
+    "render": {
+     "calls": 134,
+     "tris": 54273,
+     "cpuMs": 5.5,
+     "frameMs": 1167.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 111661976,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 301
+    },
+    "render": {
+     "calls": 101,
+     "tris": 30701,
+     "cpuMs": 6.5,
+     "frameMs": 1141.2999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 82,
+    "heap": 104925120,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 320
+    },
+    "render": {
+     "calls": 117,
+     "tris": 75109,
+     "cpuMs": 2197.4000000003725,
+     "frameMs": 934.8000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 92,
+    "heap": 103703564,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 335
+    },
+    "render": {
+     "calls": 52,
+     "tris": 41033,
+     "cpuMs": 4.5,
+     "frameMs": 1182.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 102,
+    "heap": 104725464,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 350
+    },
+    "render": {
+     "calls": 47,
+     "tris": 61505,
+     "cpuMs": 10.300000000745058,
+     "frameMs": 1199.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 112,
+    "heap": 104770824,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 181,
+     "tris": 53499,
+     "cpuMs": 6.199999999254942,
+     "frameMs": 752.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 122,
+    "heap": 102498664,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 96,
+     "tris": 36491,
+     "cpuMs": 4,
+     "frameMs": 800.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 132,
+    "heap": 102542816,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 96,
+     "tris": 34507,
+     "cpuMs": 2.699999999254942,
+     "frameMs": 620.3000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 142,
+    "heap": 102677184,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 60,
+     "tris": 51525,
+     "cpuMs": 4.099999999627471,
+     "frameMs": 649.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 152,
+    "heap": 102517177,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 108,
+     "tris": 32245,
+     "cpuMs": 8,
+     "frameMs": 764,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 162,
+    "heap": 102515769,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 3,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 140,
+     "tris": 33855,
+     "cpuMs": 9.800000000745058,
+     "frameMs": 839.6999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 172,
+    "heap": 102651917,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 96,
+     "tris": 55803,
+     "cpuMs": 7.5,
+     "frameMs": 1077.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 182,
+    "heap": 102587073,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 131,
+     "tris": 58883,
+     "cpuMs": 2.900000000372529,
+     "frameMs": 872.2999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 192,
+    "heap": 102698173,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 94,
+     "tris": 30961,
+     "cpuMs": 3.5,
+     "frameMs": 1203.3999999985099,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 202,
+    "heap": 102645933,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 137,
+     "tris": 34625,
+     "cpuMs": 4.900000000372529,
+     "frameMs": 707.8999999985099,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 212,
+    "heap": 102759397,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 1,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 46,
+     "tris": 49475,
+     "cpuMs": 5.599999999627471,
+     "frameMs": 870.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 222,
+    "heap": 102688057,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25935,
+     "cpuMs": 3.399999998509884,
+     "frameMs": 721.1000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 232,
+    "heap": 102768305,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25935,
+     "cpuMs": 10.900000000372529,
+     "frameMs": 1182.699999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 242,
+    "heap": 102730297,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 46,
+     "tris": 49475,
+     "cpuMs": 3.200000001117587,
+     "frameMs": 895.1999999992549,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [],
+  "problems": [],
+  "problemCount": 0,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "won",
+   "time": 249.9,
+   "shots": 2,
+   "hits": 2,
+   "relays": 3
+  },
+  "nodeHeadless": {
+   "outcome": "won",
+   "time": 249.9,
+   "relays": 3,
+   "shots": 2,
+   "hits": 2
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 6,
+  "outcome": "dead",
+  "time": 76.4,
+  "shots": 8,
+  "hits": 7,
+  "relays": 1,
+  "botDriven": true,
+  "wallS": 208,
+  "heap0": 97993929,
+  "heapEnd": 103941094,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 104547028,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 3,
+     "buffersBuilt": 42
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 12.700000001117587,
+     "frameMs": 1758.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 103855895,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 45
+    },
+    "render": {
+     "calls": 171,
+     "tris": 41063,
+     "cpuMs": 9.400000000372529,
+     "frameMs": 1464.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 109484319,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 109
+    },
+    "render": {
+     "calls": 209,
+     "tris": 55119,
+     "cpuMs": 10.900000000372529,
+     "frameMs": 1164,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 106413644,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 129
+    },
+    "render": {
+     "calls": 134,
+     "tris": 58709,
+     "cpuMs": 3.400000000372529,
+     "frameMs": 1397.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 107979196,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 174
+    },
+    "render": {
+     "calls": 143,
+     "tris": 60335,
+     "cpuMs": 2432.800000000745,
+     "frameMs": 1236.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 108992172,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 203
+    },
+    "render": {
+     "calls": 95,
+     "tris": 54899,
+     "cpuMs": 7,
+     "frameMs": 698.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 108413520,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 223
+    },
+    "render": {
+     "calls": 191,
+     "tris": 63989,
+     "cpuMs": 4.599999999627471,
+     "frameMs": 1226.199999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 108536880,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 6,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 241
+    },
+    "render": {
+     "calls": 187,
+     "tris": 62833,
+     "cpuMs": 4.700000001117587,
+     "frameMs": 925.8999999985099,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [],
+  "problems": [],
+  "problemCount": 0,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "dead",
+   "time": 76.4,
+   "shots": 8,
+   "hits": 7,
+   "relays": 1
+  },
+  "nodeHeadless": {
+   "outcome": "dead",
+   "time": 76.4,
+   "relays": 1,
+   "shots": 8,
+   "hits": 7
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 7,
+  "outcome": "won",
+  "time": 277.1,
+  "shots": 2,
+  "hits": 2,
+  "relays": 3,
+  "botDriven": true,
+  "wallS": 373,
+  "heap0": 104944281,
+  "heapEnd": 102815381,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 107757996,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 42
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 5.400000000372529,
+     "frameMs": 1393.699999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 111027907,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 5,
+     "buffersBuilt": 46
+    },
+    "render": {
+     "calls": 138,
+     "tris": 35993,
+     "cpuMs": 10.5,
+     "frameMs": 1119.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 110636736,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 68
+    },
+    "render": {
+     "calls": 150,
+     "tris": 59387,
+     "cpuMs": 12.600000001490116,
+     "frameMs": 1650.699999999255,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 106168920,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 100
+    },
+    "render": {
+     "calls": 133,
+     "tris": 35169,
+     "cpuMs": 3.600000001490116,
+     "frameMs": 886.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 105507876,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 116
+    },
+    "render": {
+     "calls": 128,
+     "tris": 56439,
+     "cpuMs": 4.199999999254942,
+     "frameMs": 664,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 105544968,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 136
+    },
+    "render": {
+     "calls": 173,
+     "tris": 61467,
+     "cpuMs": 11.399999998509884,
+     "frameMs": 783.4000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 106943828,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 174
+    },
+    "render": {
+     "calls": 158,
+     "tris": 37455,
+     "cpuMs": 3,
+     "frameMs": 1597.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 108046388,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 187
+    },
+    "render": {
+     "calls": 111,
+     "tris": 29547,
+     "cpuMs": 2.899999998509884,
+     "frameMs": 796.1000000014901,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 82,
+    "heap": 109010128,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 2,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 214
+    },
+    "render": {
+     "calls": 77,
+     "tris": 28407,
+     "cpuMs": 2.599999999627471,
+     "frameMs": 761.3000000007451,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 92,
+    "heap": 112740959,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 3,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 249
+    },
+    "render": {
+     "calls": 88,
+     "tris": 48389,
+     "cpuMs": 3.300000000745058,
+     "frameMs": 646.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 102,
+    "heap": 104926571,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 282
+    },
+    "render": {
+     "calls": 81,
+     "tris": 48469,
+     "cpuMs": 3.5,
+     "frameMs": 708.7999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 112,
+    "heap": 105075971,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 299
+    },
+    "render": {
+     "calls": 46,
+     "tris": 61309,
+     "cpuMs": 4.400000000372529,
+     "frameMs": 662.7999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 122,
+    "heap": 104912999,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 316
+    },
+    "render": {
+     "calls": 187,
+     "tris": 77357,
+     "cpuMs": 3.699999999254942,
+     "frameMs": 667,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 132,
+    "heap": 104393791,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 333
+    },
+    "render": {
+     "calls": 129,
+     "tris": 51885,
+     "cpuMs": 9.099999999627471,
+     "frameMs": 733.7000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 142,
+    "heap": 103657079,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 2,
+     "peakVoices": 9,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 347
+    },
+    "render": {
+     "calls": 121,
+     "tris": 49577,
+     "cpuMs": 258.59999999962747,
+     "frameMs": 677,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 152,
+    "heap": 104695043,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 362
+    },
+    "render": {
+     "calls": 110,
+     "tris": 61631,
+     "cpuMs": 6.600000001490116,
+     "frameMs": 779.1999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 162,
+    "heap": 102562823,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 3,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 69,
+     "tris": 52849,
+     "cpuMs": 5.299999998882413,
+     "frameMs": 700.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 172,
+    "heap": 102515527,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 124,
+     "tris": 58767,
+     "cpuMs": 4.099999999627471,
+     "frameMs": 642,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 182,
+    "heap": 102550176,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 6,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 141,
+     "tris": 57395,
+     "cpuMs": 4.700000001117587,
+     "frameMs": 529,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 192,
+    "heap": 102675656,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 5,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 96,
+     "tris": 55803,
+     "cpuMs": 7.400000000372529,
+     "frameMs": 671.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 202,
+    "heap": 102612540,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 91,
+     "tris": 55575,
+     "cpuMs": 3.800000000745058,
+     "frameMs": 710.2000000011176,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 212,
+    "heap": 102642292,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 113,
+     "tris": 55995,
+     "cpuMs": 3.200000001117587,
+     "frameMs": 924.7999999988824,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 222,
+    "heap": 102732788,
+    "audio": {
+     "state": "running (paused)",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 51,
+     "tris": 25441,
+     "cpuMs": 2.600000001490116,
+     "frameMs": 716.5999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 232,
+    "heap": 102679244,
+    "audio": {
+     "state": "running",
+     "voices": 8,
+     "headVoices": 3,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 53,
+     "tris": 49853,
+     "cpuMs": 2.700000001117587,
+     "frameMs": 287.69999999925494,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 242,
+    "heap": 102619464,
+    "audio": {
+     "state": "running",
+     "voices": 4,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25935,
+     "cpuMs": 5,
+     "frameMs": 328.8999999985099,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 252,
+    "heap": 102636132,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25935,
+     "cpuMs": 2.200000001117587,
+     "frameMs": 434.59999999962747,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 262,
+    "heap": 102700572,
+    "audio": {
+     "state": "running",
+     "voices": 4,
+     "headVoices": 1,
+     "peakVoices": 9,
+     "sustained": 5,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 45,
+     "tris": 25935,
+     "cpuMs": 3.300000000745058,
+     "frameMs": 356.90000000037253,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 272,
+    "heap": 102855817,
+    "audio": {
+     "state": "running",
+     "voices": 3,
+     "headVoices": 4,
+     "peakVoices": 9,
+     "sustained": 4,
+     "reverbSlots": 6,
+     "buffersBuilt": 363
+    },
+    "render": {
+     "calls": 200,
+     "tris": 60789,
+     "cpuMs": 5.799999998882413,
+     "frameMs": 356.30000000074506,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [],
+  "problems": [],
+  "problemCount": 0,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "won",
+   "time": 277.1,
+   "shots": 2,
+   "hits": 2,
+   "relays": 3
+  },
+  "nodeHeadless": {
+   "outcome": "won",
+   "time": 277.1,
+   "relays": 3,
+   "shots": 2,
+   "hits": 2
+  },
+  "match": true,
+  "nodeMatch": true
+ },
+ {
+  "seed": 8,
+  "outcome": "dead",
+  "time": 136.3,
+  "shots": 6,
+  "hits": 5,
+  "relays": 1,
+  "botDriven": true,
+  "wallS": 222,
+  "heap0": 104119685,
+  "heapEnd": 105011242,
+  "samples": [
+   {
+    "t": 2,
+    "heap": 107007960,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 2,
+     "buffersBuilt": 41
+    },
+    "render": {
+     "calls": 80,
+     "tris": 28915,
+     "cpuMs": 10,
+     "frameMs": 1173.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 12,
+    "heap": 110404347,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 5,
+     "buffersBuilt": 45
+    },
+    "render": {
+     "calls": 138,
+     "tris": 35993,
+     "cpuMs": 5.900000000372529,
+     "frameMs": 623,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 22,
+    "heap": 112755216,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 1,
+     "sustained": 1,
+     "reverbSlots": 6,
+     "buffersBuilt": 47
+    },
+    "render": {
+     "calls": 53,
+     "tris": 27713,
+     "cpuMs": 3,
+     "frameMs": 723,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 32,
+    "heap": 106028476,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 2,
+     "peakVoices": 2,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 75
+    },
+    "render": {
+     "calls": 133,
+     "tris": 35169,
+     "cpuMs": 2.800000000745058,
+     "frameMs": 687,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 42,
+    "heap": 104875180,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 1,
+     "peakVoices": 3,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 94
+    },
+    "render": {
+     "calls": 131,
+     "tris": 54167,
+     "cpuMs": 3.300000000745058,
+     "frameMs": 569,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 52,
+    "heap": 105208956,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 116
+    },
+    "render": {
+     "calls": 114,
+     "tris": 30121,
+     "cpuMs": 2.5,
+     "frameMs": 617,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 62,
+    "heap": 107755760,
+    "audio": {
+     "state": "running",
+     "voices": 2,
+     "headVoices": 1,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 125
+    },
+    "render": {
+     "calls": 85,
+     "tris": 52373,
+     "cpuMs": 3.800000000745058,
+     "frameMs": 786,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 72,
+    "heap": 105453644,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 151
+    },
+    "render": {
+     "calls": 84,
+     "tris": 48163,
+     "cpuMs": 2.800000000745058,
+     "frameMs": 610.1999999992549,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 82,
+    "heap": 104317812,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 169
+    },
+    "render": {
+     "calls": 114,
+     "tris": 74929,
+     "cpuMs": 335.90000000037253,
+     "frameMs": 753.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 92,
+    "heap": 105577044,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 3,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 179
+    },
+    "render": {
+     "calls": 54,
+     "tris": 64563,
+     "cpuMs": 2.5,
+     "frameMs": 680.5,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 102,
+    "heap": 108006372,
+    "audio": {
+     "state": "running",
+     "voices": 0,
+     "headVoices": 2,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 192
+    },
+    "render": {
+     "calls": 42,
+     "tris": 61095,
+     "cpuMs": 4.800000000745058,
+     "frameMs": 560.0999999996275,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 112,
+    "heap": 108427652,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 4,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 215
+    },
+    "render": {
+     "calls": 42,
+     "tris": 61095,
+     "cpuMs": 3.800000000745058,
+     "frameMs": 645.3999999985099,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 122,
+    "heap": 108359564,
+    "audio": {
+     "state": "running",
+     "voices": 6,
+     "headVoices": 7,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 243
+    },
+    "render": {
+     "calls": 147,
+     "tris": 75851,
+     "cpuMs": 1059.3999999985099,
+     "frameMs": 572.9000000003725,
+     "quality": "medium"
+    }
+   },
+   {
+    "t": 132,
+    "heap": 107028112,
+    "audio": {
+     "state": "running",
+     "voices": 1,
+     "headVoices": 0,
+     "peakVoices": 7,
+     "sustained": 2,
+     "reverbSlots": 6,
+     "buffersBuilt": 263
+    },
+    "render": {
+     "calls": 47,
+     "tris": 61381,
+     "cpuMs": 3,
+     "frameMs": 922.7999999988824,
+     "quality": "medium"
+    }
+   }
+  ],
+  "captured": [],
+  "problems": [
+   "warning: [.WebGL-0x3684003b1400] GL_INVALID_OPERATION: glDrawArrays: Feedback loop formed between Framebuffer and active Texture."
+  ],
+  "problemCount": 5,
+  "exceptions": [],
+  "netOut": [],
+  "headless": {
+   "outcome": "dead",
+   "time": 136.3,
+   "shots": 6,
+   "hits": 5,
+   "relays": 1
+  },
+  "nodeHeadless": {
+   "outcome": "dead",
+   "time": 167.6,
+   "relays": 1,
+   "shots": 6,
+   "hits": 6
+  },
+  "match": true,
+  "nodeMatch": false
+ }
+]

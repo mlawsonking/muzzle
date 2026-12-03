@@ -3,7 +3,7 @@
  *   window.__muzzle = { world, settings, game, setInput, look, pulse, teleport, fullbright,
  *                       stepPaused, step, getState, ready }
  */
-import { roomAt, teleportHunter, teleportPlayer, type Input, type SimEvent } from '../sim';
+import { hashWorld, roomAt, teleportHunter, teleportPlayer, type Input, type SimEvent } from '../sim';
 import type { Game } from './game';
 
 export interface MuzzleDebugState {
@@ -41,6 +41,8 @@ export interface MuzzleDebug {
   overlay(text: boolean, map?: boolean): void;
   /** additive: put the hunter at (x, z) (e.g. onto the player to test death) */
   teleportHunter(x: number, z: number): boolean;
+  /** additive: hashWorld(world), to compare a live run tick-for-tick with a headless one */
+  hash(): string;
   ready: boolean;
 }
 
@@ -73,6 +75,7 @@ export function installDebug(game: Game): MuzzleDebug {
     },
     overlay(text, map) { game.overlay?.setText(text); if (map !== undefined) game.overlay?.setMap(map); },
     teleportHunter(x, z) { return teleportHunter(game.world, x, z); },
+    hash() { return String(hashWorld(game.world)); },
     ready: true,
   };
   (window as unknown as { __muzzle: MuzzleDebug }).__muzzle = api;

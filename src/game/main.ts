@@ -1,7 +1,7 @@
-/** Browser entry point. URL params: ?seed=N  ?debug=1  ?autostart=1 */
+/** Browser entry point. URL params: ?seed=N  ?debug=1  ?autostart=1  (debug only: ?bot=<name> drives the game with a src/bot bot, ?paused=1 starts with stepPaused) */
 import { renderFatal, renderTouchNotice } from '../ui/fatal';
 import { installDebug } from './debug';
-import { FatalError, Game } from './game';
+import { FatalError, Game, type GameOptions } from './game';
 
 const params = new URLSearchParams(location.search);
 const seedParam = Number(params.get('seed'));
@@ -22,9 +22,21 @@ function touchOnly(): boolean {
   } catch { return false; }
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
   try {
-    const game = new Game(canvas, ui, { seed, debug, autostart });
+    // bot driving exists only behind ?debug=1 (dynamic import: not even fetched otherwise)
+    let botDriver: GameOptions['botDriver'];
+    const botName = debug ? params.get('bot') : null;
+    if (botName) {
+      const { makeBot, observe } = await import('../bot');
+      makeBot(botName, seed); // throws early on an unknown name
+      botDriver = () => {
+        const bot = makeBot(botName, seed);
+        return (world, events) => bot.act(observe(world, events));
+      };
+    }
+    const game = new Game(canvas, ui, { seed, debug, autostart, ...(botDriver ? { botDriver } : {}) });
+    if (debug && params.get('paused') === '1') game.stepPaused = true;
     if (debug) {
       installDebug(game);
       console.info(`[muzzle] debug hooks installed (seed ${seed})`);
@@ -37,5 +49,5 @@ function boot(): void {
   }
 }
 
-if (touchOnly() && !autostart) renderTouchNotice(ui, boot);
-else boot();
+if (touchOnly() && !autostart) renderTouchNotice(ui, () => void boot());
+else void boot();
