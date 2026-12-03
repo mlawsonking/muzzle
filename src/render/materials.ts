@@ -1,0 +1,118 @@
+/**
+ * Material library: procedural PBR maps -> MeshStandardMaterials. Floors get a planar-reflection
+ * hook (wet patches mirror the flash-lit room; see reflection.ts). Every material is lit only by
+ * the renderer's lights: there is no ambient term anywhere.
+ */
+import * as THREE from 'three';
+import * as T from './textures';
+import type { Quality } from './util';
+
+/** Shared uniforms for the planar floor reflection (y = 0). */
+export const reflUniforms = {
+  uReflMap: { value: null as THREE.Texture | null },
+  uReflMatrix: { value: new THREE.Matrix4() },
+  uReflStrength: { value: 0 },
+};
+
+/** Inject a planar-reflection term weighted by gloss (1 - roughness) and Fresnel. */
+export function makeReflective(m: THREE.MeshStandardMaterial, strength = 1, distort = 0.04): void {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uReflMap = reflUniforms.uReflMap;
+    sh.uniforms.uReflMatrix = reflUniforms.uReflMatrix;
+    sh.uniforms.uReflStrength = reflUniforms.uReflStrength;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 uReflMatrix;\nvarying vec4 vReflCoord;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvReflCoord = uReflMatrix * (modelMatrix * vec4(transformed, 1.0));');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uReflMap;\nuniform float uReflStrength;\nvarying vec4 vReflCoord;')
+      .replace('#include <opaque_fragment>', `
+        if (uReflStrength > 0.0) {
+          vec3 nV = normalize(normal);
+          vec4 rc = vReflCoord;
+          rc.xy += nV.xy * ${distort.toFixed(3)} * rc.w;
+          vec3 refl = texture2DProj(uReflMap, rc).rgb;
+          float NdV = saturate(dot(nV, normalize(vViewPosition)));
+          float fres = 0.03 + 0.97 * pow(1.0 - NdV, 5.0);
+          float gloss = pow(saturate(1.0 - roughnessFactor), 3.0);
+          outgoingLight += refl * fres * gloss * uReflStrength * ${strength.toFixed(3)};
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'refl' + strength.toFixed(3) + distort.toFixed(3);
+}
+
+export type MatKey =
+  | 'concrete' | 'concreteDark' | 'panelCorridor' | 'panelOffice' | 'panelLift' | 'tile' | 'tileMint'
+  | 'floorConcrete' | 'floorWet' | 'floorTile' | 'floorTileLab' | 'grate' | 'grateOpen'
+  | 'ceilConcrete' | 'ceilTiles' | 'foam'
+  | 'metalGrey' | 'metalGreen' | 'metalBlue' | 'metalBeige' | 'metalDark' | 'metalRed' | 'steel'
+  | 'locker' | 'rack' | 'hazard' | 'tank' | 'wood' | 'laminate' | 'rubber' | 'glass' | 'cardboard' | 'paper' | 'pillar';
+
+export interface MatLib {
+  get(k: MatKey): THREE.MeshStandardMaterial;
+  /** materials used by floors (receive the reflection hook) */
+  readonly floorKeys: ReadonlySet<MatKey>;
+  dispose(): void;
+}
+
+export function createMaterials(quality: Quality, maxAniso: number): MatLib {
+  const S = quality === 'low' ? 256 : 512;
+  const disposables: { dispose(): void }[] = [];
+  const mats = new Map<MatKey, THREE.MeshStandardMaterial>();
+  const std = (k: MatKey, maps: T.SurfaceMaps | null, p: THREE.MeshStandardMaterialParameters = {}): void => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, ...p });
+    if (maps) {
+      m.map = maps.map; m.normalMap = maps.normalMap; m.roughnessMap = maps.orm; m.metalnessMap = maps.orm;
+      for (const t of [maps.map, maps.normalMap, maps.orm]) { t.anisotropy = Math.min(t.anisotropy, maxAniso); disposables.push(t); }
+    } else if (p.metalness === undefined) m.metalness = 0;
+    m.name = k;
+    mats.set(k, m);
+    disposables.push(m);
+  };
+  const concrete = T.concreteWall(S, 11, 0x8a857c);
+  std('concrete', concrete);
+  std('concreteDark', T.concreteWall(S, 12, 0x5d5a55));
+  std('pillar', concrete, { color: 0xd0ccc4 });
+  std('panelCorridor', T.paintedPanels(S, 21, 0xb5b09f, 0x3b4a42));
+  std('panelOffice', T.paintedPanels(S, 22, 0xc2bba5, 0x5a5048));
+  std('panelLift', T.paintedPanels(S, 23, 0x8d9295, 0x50565a));
+  std('tile', T.tileWall(S, 31, 0xcfd0c6));
+  std('tileMint', T.tileWall(S, 32, 0xa9c4b6));
+  std('floorConcrete', T.concreteFloor(S, 41, 0.35));
+  std('floorWet', T.concreteFloor(S, 42, 0.75));
+  std('floorTile', T.tileFloor(S, 51, 0x8d8a80, 0x63625d));
+  std('floorTileLab', T.tileFloor(S, 52, 0x9aa39c, 0x7c8580));
+  std('grate', T.grate(S, 61, false));
+  const go = T.grate(S, 62, true);
+  std('grateOpen', go, { alphaTest: 0.5, side: THREE.DoubleSide });
+  std('ceilConcrete', T.concreteWall(S, 13, 0x4a4844));
+  std('ceilTiles', T.ceilingTiles(S, 71));
+  std('foam', T.foam(S, 81));
+  const pm = T.paintedMetal(S, 91);
+  std('metalGrey', pm, { color: 0x8a8d8e });
+  std('metalGreen', pm, { color: 0x56685c });
+  std('metalBlue', pm, { color: 0x4c5d6e });
+  std('metalBeige', pm, { color: 0xb3a98f });
+  std('metalDark', pm, { color: 0x2e3033 });
+  std('metalRed', pm, { color: 0x5a2219 });
+  std('steel', null, { color: 0x8a8c8e, roughness: 0.55, metalness: 0.85 });
+  std('locker', T.lockerDoor(S, 111), { color: 0x5f7180 });
+  std('rack', T.rackFront(S, 121));
+  std('hazard', T.hazard(S, 131));
+  std('tank', T.tankSteel(S, 141));
+  std('wood', T.crateWood(S, 101));
+  std('laminate', T.laminate(S, 151));
+  std('rubber', null, { color: 0x0c0c0c, roughness: 0.9, metalness: 0 });
+  std('glass', null, { color: 0x050607, roughness: 0.05, metalness: 0.0 });
+  std('cardboard', pm, { color: 0x8a6a42, metalness: 0 });
+  std('paper', null, { color: 0xb9b4a6, roughness: 0.9, metalness: 0 });
+
+  const floorKeys = new Set<MatKey>(['floorConcrete', 'floorWet', 'floorTile', 'floorTileLab', 'grate']);
+  for (const k of floorKeys) makeReflective(mats.get(k)!);
+  // glossy tiles and glass also mirror a little
+  return {
+    get: (k) => mats.get(k)!,
+    floorKeys,
+    dispose: () => { for (const d of disposables) d.dispose(); },
+  };
+}
