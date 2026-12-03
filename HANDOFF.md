@@ -1,0 +1,106 @@
+# MUZZLE: handoff
+
+Read this, then `docs/ARCHITECTURE.md` (the code contract). Together they replace the session that built M1.
+
+## What this is
+
+An original first-person horror shooter for desktop browsers, built for Michael (owner, sole player for now).
+Total darkness; the muzzle flash is the only light; every shot tells the one unkillable hunter, the Auditor,
+where you are. It hunts by sound and learns the player across nights (localStorage).
+Setting: Station Halcyon, Sublevel 3, an abandoned deep acoustic research station.
+
+Owner's brief, verbatim: "be ambitious. this is a time where you get to flex what you can do graphically and
+with visual ambiance and dread." "it should be legitimately intense to play." Hunted, not a power fantasy.
+Content can go dark. It must be original (no other game's characters, levels, look or audio).
+
+## State: M1 built, awaiting Michael's play-through (HARD STOP)
+
+M1 = one floor, gun and flash, spatial sound, the hunter with sound-driven hunting and learning v1.
+Do not start M2 until Michael has played M1 and given his judgment.
+
+Nobody has played it with human hands, eyes or ears. Everything was verified headless (software WebGL,
+offline audio analysis, bots). See "Unverified" below; be honest with him about it.
+
+## Run
+
+```
+npm ci
+npm run dev            # play locally
+npm run build          # typecheck + dist/ (static, relative base, ~960 kB without maps)
+npm test               # vitest, 95 tests
+npm run sim -- --runs 60 --bot cautious [--nights 10]   # headless bot stats
+node scripts/playtest.cjs      # bot drives the live game in headless Chromium
+node scripts/shots.cjs         # screenshot sets into docs/screens/
+node scripts/audio-render.cjs  # offline audio scenes + analysis into docs/audio/
+```
+Debug: `?debug=1` (F3 overlay, M map), `&autostart=1`, `&seed=N`, `&bot=cautious`. See ARCHITECTURE.md.
+
+## Architecture in five lines
+
+- `src/sim/` pure deterministic 60 Hz simulation (level, sound propagation through a room/portal graph,
+  player, gun, hunter brain, memory). No DOM. Runs in Node. `src/bot/` bots play it under a fairness rule.
+- `src/render/` three.js 0.170.0: flash light + shadows, afterimage buffer, haze, procedural surfaces,
+  creature (`creature/`), gun (`viewmodel/`), wayfinding signs and floor plans.
+- `src/audio/` Web Audio: HRTF, every world sound routed through the sim's `propagate()`, procedural room
+  impulse responses, all sounds synthesised (no samples).
+- `src/ui/`, `src/game/` shell, onboarding, settings, persistence, loop, input, debug hooks.
+- One Level data file (`src/sim/level/m1.ts`) drives collision, nav, sound graph and all geometry.
+
+## Decisions made (and why)
+
+- Fire rate capped at 2.5 shots/s in `MAX_SHOTS_PER_SECOND` (photosensitivity; must never exceed 3).
+  Reduced-flash mode peaks at about a tenth of normal luminance with a soft attack.
+- The hunter never reads the player's true position; it keeps a belief built from perceived sounds.
+  Fairness invariants are tests (warning before every kill, shriek + wind-up before a charge, no camping,
+  speed caps). Never weaken them.
+- Stagger rule (changed deliberately during M1): a hit after 4 s without hits staggers at least 0.9 s;
+  hits inside the window halve; the third makes it commit and push through. Standing and firing is fatal.
+- No HUD except the gun's tritium sights, a dim interact prompt and objective line.
+- Wayfinding is in-world: floor-plan boards, stencilled signs, red LEDs and an audible tick on unthrown relays.
+- Sim results are deterministic per JS engine, not bit-identical between Node and Chromium (trig functions
+  differ by 1 ULP). Seeds are not portable across engines. Fix later with a deterministic math layer if
+  shared seeds or replays ever matter.
+
+## Numbers at end of M1 (bots, headless)
+
+Fresh memory: cautious 55% wins (median win ~4m50s), cautious-slow 37.5% (~6m50s), runner 2.5%, turret 0%,
+random 0%. Night 10 with memory vs same-seed control: cautious 37.5% vs 50.8%; same-spot hider 19% vs 52%.
+Hunter audible to the player ~40% of a run. Flash frame on medium: ~355 draw calls, ~115k triangles.
+
+## Known weak spots / unverified
+
+- Never run on a real GPU: frame rate unknown. Quality tiers exist (low/medium/high).
+- Never heard by a human: HRTF front/back, whether the shriek frightens, ear-fatigue duck, mix levels.
+  Expected most synthetic: breath, hunter vocals, door creaks, casing tinkle.
+- Run length: bots win in 5-7 minutes; the brief asked for 12-20. A human in the dark will be slower;
+  unknown by how much. One floor may be too small.
+- Hunter silhouette in the afterimage is weak; dish glint at 25 m is subtle.
+- Varying routes does not protect the player as much as intended; the patient player sits on the
+  half-of-fresh floor at night 10.
+- Pointer lock, fullscreen and raw mouse input only partly testable headless.
+- Bundle is one ~870 kB chunk (254 kB gzip).
+
+## Delivery (undecided: Michael chooses)
+
+- Repo: `mlawsonking/muzzle` (private) exists but attaching it to the build session was refused by the
+  permission classifier; work was committed to local git only. First job of any new session: get the repo
+  attached and push.
+- A published Artifact frame allows pointer lock and fullscreen by its sandbox attributes, but real mouse
+  capture and WebGL2 inside it were never confirmed by a human click. Probe page exists (private artifact).
+- His games live at games.michaelking.systems (repo `mlawsonking/games_hub`, private, owned by a separate
+  games-manager session; its HANDOFF.md explains adding a game). Do NOT publish there or deploy anywhere
+  until Michael says where. Nothing may ever be linked from or mentioned on michaelking.systems.
+
+## Proposed next milestones (each ends in a stop for Michael)
+
+- M2: act on his M1 play-through first (tuning, audio by ear, performance). Then the five-night structure:
+  night progression, what carries over, a between-nights screen showing what it learned.
+- M3: second and third floors with different acoustics and layouts; story told in images glimpsed in flashes.
+- M4: weapons that trade sight for safety differently (shotgun, suppressed pistol, flare); a second hunter
+  with a different sense.
+
+## Working rules
+
+Orchestrator designs, reviews and decides; builds go to subagents (Opus build, Sonnet test/ops, Haiku bulk).
+Never weaken a check to pass. Report done / skipped / unverified separately. Update and push this file in the
+same turn any milestone finishes.
