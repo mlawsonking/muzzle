@@ -417,17 +417,17 @@
 <circle cx="378.6" cy="43.2" r="6" fill="#ff9800"/><text x="378.6" y="35.2" fill="#ff9800" font-size="9" text-anchor="middle">RELAY</text>
 <circle cx="834.5999999999999" cy="174" r="6" fill="#ff9800"/><text x="834.5999999999999" y="166" fill="#ff9800" font-size="9" text-anchor="middle">RELAY</text>
 <circle cx="624" cy="642.5999999999999" r="6" fill="#ff9800"/><text x="624" y="634.5999999999999" fill="#ff9800" font-size="9" text-anchor="middle">RELAY</text>
-<circle cx="36.36" cy="302.4" r="2.5" fill="#f44"/>
-<circle cx="402" cy="312.36" r="2.5" fill="#4f4"/>
-<circle cx="671.64" cy="338.4" r="2.5" fill="#fb0"/>
+<circle cx="36.72" cy="302.4" r="2.5" fill="#f44"/>
+<circle cx="402" cy="312.71999999999997" r="2.5" fill="#4f4"/>
+<circle cx="671.28" cy="338.4" r="2.5" fill="#fb0"/>
 <circle cx="439.20000000000005" cy="166.8" r="2.5" fill="#4f4"/>
 <circle cx="588" cy="148.8" r="2.5" fill="#48f"/>
 <circle cx="702" cy="222" r="2.5" fill="#f44"/>
-<circle cx="384" cy="348.36" r="2.5" fill="#f44"/>
-<circle cx="528.36" cy="504" r="2.5" fill="#fb0"/>
-<circle cx="84" cy="108.35999999999999" r="2.5" fill="#4f4"/>
+<circle cx="384" cy="348.71999999999997" r="2.5" fill="#f44"/>
+<circle cx="528.72" cy="504" r="2.5" fill="#fb0"/>
+<circle cx="84" cy="108.72" r="2.5" fill="#4f4"/>
 <circle cx="432" cy="28.200000000000003" r="2.5" fill="#fb0"/>
-<circle cx="180" cy="348.36" r="2.5" fill="#4f4"/>
+<circle cx="180" cy="348.71999999999997" r="2.5" fill="#4f4"/>
 <circle cx="44.400000000000006" cy="408" r="3" fill="none" stroke="#9c27b0" stroke-width="1.5"/>
 <circle cx="170.39999999999998" cy="259.20000000000005" r="3" fill="none" stroke="#9c27b0" stroke-width="1.5"/>
 <circle cx="379.20000000000005" cy="303.6" r="3" fill="none" stroke="#9c27b0" stroke-width="1.5"/>
