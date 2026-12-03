@@ -210,7 +210,7 @@ void main() {
     float wav = smoothstep(0.2, 2.5, uMemAge) * 0.0025;
     muv += vec2(sin(uv.y * 23.0 + uMemAge * 1.7), cos(uv.x * 19.0 + uMemAge * 1.3)) * wav;
     if (all(greaterThan(muv, vec2(0.0))) && all(lessThan(muv, vec2(1.0)))) {
-      float blurR = 1.0 + sqrt(uMemAge) * 2.2;
+      float blurR = 1.0 + sqrt(uMemAge) * 1.6;
       vec3 m = memAt(muv, blurR);
       vec3 mb = memAt(muv, blurR * 4.0 + 3.0);
       if (hole > 0.0) {
@@ -238,6 +238,9 @@ void main() {
       if (uReduced > 0.5) mcol = mix(mcol, vec3(luma(mcol)) * vec3(1.0, 0.92, 0.78), 0.5);
       // the remembered frame has soft borders (it is a memory, not a window)
       vec2 e = min(muv, 1.0 - muv);
+      // a dark shape against a lit surface stays a hole: darken where the pixel is darker than its surround
+      float hollow = max(0.0, lb - l) / max(lb, 0.02);
+      mcol *= 1.0 - 0.85 * smoothstep(0.08, 0.5, hollow);
       mcol *= uMemVisible * smoothstep(0.0, 0.12, min(e.x, e.y * 1.6)) * (1.0 - gunNow);
       // max, not add/screen: the afterimage can take over from the fading flash but never brighten the screen
       col = max(col, clamp(mcol, 0.0, 1.0));

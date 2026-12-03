@@ -38,8 +38,8 @@ function serve() {
 }
 
 const LOCATIONS = [
-  { name: 'spine', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [37.6, 27.3] },
-  { name: 'spine-8m', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [20.6, 27.0] },
+  { name: 'spine', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [37.6, 26.7] },
+  { name: 'spine-8m', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [20.6, 26.6] },
   { name: 'spine-2m', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: 0.05, hunter: [14.6, 27.5] },
   { name: 'machine-hall', x: 53.2, z: 24.6, yaw: -0.85, pitch: 0.06, hunter: [55.4, 19.5] },
   { name: 'anechoic', x: 27.4, z: 37.4, yaw: -2.25, pitch: 0.02 },
@@ -223,20 +223,21 @@ const LOCATIONS = [
       }
       if (!only || only === 'wayfinding') {
         console.log('wayfinding');
-        await place(page, { x: 8.6, z: 24.8, yaw: -Math.PI / 2, pitch: 0.05 });
-        await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(280); m.pulse('fire'); m.step(1); });
-        await shot(page, 'way-lobby-plan.png');
-        await page.evaluate(() => window.__muzzle.step(20));
-        await shot(page, 'way-lobby-plan-20.png');
-        await place(page, { x: 27.5, z: 27.6, yaw: 0.0, pitch: 0.05 });
-        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
-        await shot(page, 'way-spine-plan.png');
-        await place(page, { x: 46.5, z: 27.6, yaw: -Math.PI / 2 - 0.35, pitch: 0.0 });
-        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
-        await shot(page, 'way-spine-junction.png');
-        await place(page, { x: 22, z: 10.5, yaw: -Math.PI / 2 - 0.6, pitch: 0.05 });
-        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
-        await shot(page, 'way-ncorr-relay-door.png');
+        const flashAt = async (L, name, after = []) => {
+          await place(page, L);
+          await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(280); m.pulse('fire'); m.step(1); });
+          await shot(page, `${name}.png`);
+          let t = 0;
+          for (const n of after) { await page.evaluate((k) => window.__muzzle.step(k), n - t); t = n; await shot(page, `${name}-${n}.png`); }
+        };
+        await flashAt({ x: 6, z: 27.5, yaw: -Math.PI / 2, pitch: 0.0 }, 'way-plan-from-spawn', [10, 30]);
+        await flashAt({ x: 8.8, z: 24.6, yaw: -Math.PI / 2, pitch: 0.05 }, 'way-lobby-plan', [10, 30]);
+        await flashAt({ x: 31.0, z: 28.4, yaw: 0, pitch: 0.05 }, 'way-spine-plan', [10]);
+        const J = [
+          ['spine-w', 12.4, 28.6, -Math.PI / 2 + 0.35], ['spine-mid', 40.5, 26.4, -Math.PI / 2 - 0.35], ['ncorr-w', 9, 10.5, -Math.PI / 2 + 0.3],
+          ['ncorr-e', 33, 10.5, -Math.PI / 2 - 0.3], ['drain', 13, 47.2, -Math.PI / 2 + 0.3], ['lobby', 6.5, 30.5, -Math.PI / 2 + 0.2],
+        ];
+        for (const [n, x, z, yaw] of J) await flashAt({ x, z, yaw, pitch: 0.05 }, `way-junction-${n}`);
       }
       const st = await page.evaluate(() => window.__muzzleRender);
       console.log(`last flash frame stats [${quality}]: ${JSON.stringify(st.flashStats)}`);

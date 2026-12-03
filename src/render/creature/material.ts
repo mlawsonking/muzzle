@@ -105,15 +105,19 @@ ${detailed ? `{
       // diffuse response so the skin stays near-black and only the wet highlights blow out
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directDiffuse /= 1.0 + 30.0 * dot(reflectedLight.directDiffuse, vec3(0.3333));`)
+      // wet highlights as a few long streaks along the limbs and ribs (noise stretched along the bind-space
+      // long axis), the skin between them rough and black: no chrome dots
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor *= mix(0.65, 1.25, cr_noise(vBind * 14.0));`)
+float crStreak = smoothstep(0.6, 0.7, cr_noise(vec3(vBind.x * 55.0, vBind.y * 4.0, vBind.z * 55.0)) * 0.7 + cr_noise(vec3(vBind.x * 9.0, vBind.y * 26.0, vBind.z * 9.0)) * 0.3);
+roughnessFactor = mix(0.8, 0.1, crStreak);`)
       // three widens lobes by the screen-space normal variation (specular AA). On thin wet limbs lit
       // from the camera that turns the whole body into a grey sheen; keep the lobes tight so the flash
       // draws hard coaxial highlights down each limb instead.
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 material.roughness = min(max(roughnessFactor, 0.0525) + geometryRoughness * 0.35, 1.0);
 #ifdef USE_CLEARCOAT
-material.clearcoatRoughness = min(max(clearcoatRoughness, 0.0525) + geometryRoughness * 0.2, 1.0);
+material.clearcoatRoughness = min(mix(0.7, 0.06, crStreak) + geometryRoughness * 0.2, 1.0);
+material.clearcoat *= 0.15 + 0.85 * crStreak;
 #endif`);
     if (detailed) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>

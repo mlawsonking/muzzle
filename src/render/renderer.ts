@@ -17,7 +17,7 @@ import { buildLevel, SELF_LIT_LAYER, type LevelView } from './levelgeo';
 import { lightUniforms } from './lightcommon';
 import { createMaterials, reflUniforms, type MatLib } from './materials';
 import { Post } from './post';
-import { lensDirt, softDisc } from './textures';
+import { eyeshine, lensDirt, softDisc } from './textures';
 import { readSettings, smoothstep, type Quality, type RenderSettings } from './util';
 import { Water } from './water';
 
@@ -255,8 +255,10 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const viewmodel = fallbackViewmodel();
     attachViewmodel(viewmodel);
     const reflRT = TIER[q].refl ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true }) : null;
-    const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: disc, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, sizeAttenuation: false }));
-    shine.scale.setScalar(0.016); shine.visible = false; shine.renderOrder = 6;
+    const shineTex = eyeshine(64);
+    const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: shineTex, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, sizeAttenuation: false }));
+    // ~8-10 px core at 1280x720 regardless of distance (sizeAttenuation off), slightly wide
+    shine.scale.set(0.05, 0.042, 1); shine.visible = false; shine.renderOrder = 6;
     scene.add(shine);
     const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
     void loadCreatureFactory().then((f) => { if (f && stage === st) { st.creatureFactory = f; for (const c of st.creatures) { scene.remove(c.object); c.dispose(); } st.creatures = []; } });
@@ -280,7 +282,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     camera.remove(st.viewmodel.object);
     st.viewmodel.dispose();
     for (const c of st.creatures) c.dispose();
-    st.level.dispose(); st.fx.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
+    st.level.dispose(); st.fx.dispose(); (st.shine.material as THREE.SpriteMaterial).map?.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
     st.spot.shadow.map?.dispose();
   }
   function applySize(st: Stage): void {
@@ -586,9 +588,9 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
         const to = tmpShine3.copy(camera.position).sub(dish);
         const d = to.length(); to.divideScalar(d || 1);
         const facing = fwd.dot(to);
-        if (d > 8 && d < 40 && facing > 0.5 && levelData.collision.lineOfSight({ x: camera.position.x, z: camera.position.z }, { x: dish.x, z: dish.z })) {
-          const k = Math.min(1, energy) * smoothstep(0.5, 0.85, facing) * smoothstep(8, 14, d) * (1 - smoothstep(34, 40, d)) * (reduced ? 0.6 : 1);
-          (st.shine.material as THREE.SpriteMaterial).color.setRGB(0.5 * k, 0.58 * k, 0.66 * k);
+        if (d > 8 && d < 40 && facing > 0.64 && levelData.collision.lineOfSight({ x: camera.position.x, z: camera.position.z }, { x: dish.x, z: dish.z })) {
+          const k = Math.min(1, energy / (reduced ? 0.3 : 1)) * smoothstep(0.64, 0.85, facing) * smoothstep(8, 14, d) * (1 - smoothstep(34, 40, d)) * (reduced ? 0.45 : 1);
+          (st.shine.material as THREE.SpriteMaterial).color.setRGB(0.62 * k, 0.68 * k, 0.74 * k);
           st.shine.position.copy(dish);
           st.shine.visible = k > 0.01;
         }

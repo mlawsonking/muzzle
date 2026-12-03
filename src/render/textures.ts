@@ -587,6 +587,23 @@ export function flashAtlas(size: number): THREE.CanvasTexture {
   }, false);
 }
 
+/** Eyeshine: a slightly elliptical, slightly mottled, off-white disc with a soft halo. */
+export function eyeshine(size: number): THREE.CanvasTexture {
+  return canvasTexture(size, size, (g) => {
+    const r = rng(2525), c = size / 2;
+    const halo = g.createRadialGradient(c, c, 0, c, c, c);
+    halo.addColorStop(0, 'rgba(255,255,255,0.0)'); halo.addColorStop(0.3, 'rgba(255,255,255,0.18)'); halo.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = halo; g.fillRect(0, 0, size, size);
+    g.save(); g.translate(c, c); g.scale(1, 0.82);
+    const disc = g.createRadialGradient(0, 0, 0, 0, 0, size * 0.27);
+    disc.addColorStop(0, 'rgba(255,255,255,0.95)'); disc.addColorStop(0.75, 'rgba(255,255,255,0.8)'); disc.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = disc; g.beginPath(); g.arc(0, 0, size * 0.27, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = 'destination-out';
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(0,0,0,${r() * 0.35})`; g.beginPath(); g.arc((r() - 0.5) * size * 0.4, (r() - 0.5) * size * 0.4, r() * size * 0.06, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  }, false);
+}
+
 /** Gaussian disc for halos/motes. */
 export function softDisc(size: number): THREE.CanvasTexture {
   return canvasTexture(size, size, (g) => {
