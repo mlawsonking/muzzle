@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MUZZLE lab: creature + viewmodel</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #111; color: #ccc; font: 12px/1.4 monospace; overflow: hidden; }
+      #lab { display: block; width: 100vw; height: 100vh; }
+      #panel { position: fixed; top: 8px; left: 8px; background: rgba(0,0,0,0.7); padding: 8px; border-radius: 4px; }
+      #panel label { display: block; margin: 2px 0; }
+      #panel input[type=range] { width: 160px; vertical-align: middle; }
+    </style>
+  </head>
+  <body>
+    <canvas id="lab"></canvas>
+    <div id="panel"></div>
+    <script type="module" src="./src/render/lab/main.ts"></script>
+  </body>
+</html>
