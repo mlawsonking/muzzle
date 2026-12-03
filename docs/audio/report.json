@@ -1,10 +1,10 @@
 {
- "generated": "2026-12-03T11:16:40.202Z",
+ "generated": "2026-12-03T12:31:54.860Z",
  "scenes": {
   "gun-anechoic": {
    "seconds": 3.6,
    "peakDbfs": -2.34,
-   "renderMs": 3408,
+   "renderMs": 3417,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -22,7 +22,7 @@
   "gun-records": {
    "seconds": 3.6,
    "peakDbfs": -2.29,
-   "renderMs": 3348,
+   "renderMs": 3237,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -40,7 +40,7 @@
   "gun-spine": {
    "seconds": 3.6,
    "peakDbfs": -2.3,
-   "renderMs": 3328,
+   "renderMs": 3377,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -58,7 +58,7 @@
   "gun-flooded_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.39,
-   "renderMs": 3464,
+   "renderMs": 3658,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -76,7 +76,7 @@
   "gun-machine_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.44,
-   "renderMs": 3368,
+   "renderMs": 3354,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -94,7 +94,7 @@
   "gun-records-night": {
    "seconds": 3.6,
    "peakDbfs": -7.96,
-   "renderMs": 3009,
+   "renderMs": 3487,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -111,7 +111,7 @@
   "beacon-5m": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 4017,
+   "renderMs": 3424,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -123,7 +123,7 @@
   "beacon-12m": {
    "seconds": 4.5,
    "peakDbfs": -53.55,
-   "renderMs": 4075,
+   "renderMs": 3510,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -135,7 +135,7 @@
   "beacon-25m": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 3836,
+   "renderMs": 3591,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -147,7 +147,7 @@
   "beacon-door-open": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 3829,
+   "renderMs": 3426,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -159,7 +159,7 @@
   "beacon-door-closed": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 4222,
+   "renderMs": 3331,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -171,7 +171,7 @@
   "beacon-throw": {
    "seconds": 6,
    "peakDbfs": -33.87,
-   "renderMs": 4076,
+   "renderMs": 3822,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -188,7 +188,7 @@
   "lift-chime": {
    "seconds": 10,
    "peakDbfs": -33.8,
-   "renderMs": 7206,
+   "renderMs": 6103,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -205,7 +205,7 @@
   "test-sound": {
    "seconds": 4,
    "peakDbfs": -2.29,
-   "renderMs": 3798,
+   "renderMs": 3260,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -226,7 +226,7 @@
   "death-mid": {
    "seconds": 11,
    "peakDbfs": -8.56,
-   "renderMs": 4667,
+   "renderMs": 3849,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -247,7 +247,7 @@
   "win-mid": {
    "seconds": 11,
    "peakDbfs": -13.54,
-   "renderMs": 4719,
+   "renderMs": 4393,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -268,7 +268,7 @@
   "footsteps": {
    "seconds": 18.5,
    "peakDbfs": -2.45,
-   "renderMs": 6748,
+   "renderMs": 5310,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -303,7 +303,7 @@
   "click-circle": {
    "seconds": 13,
    "peakDbfs": -29.81,
-   "renderMs": 6650,
+   "renderMs": 4766,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -442,7 +442,7 @@
   "door-closed": {
    "seconds": 8,
    "peakDbfs": -46.15,
-   "renderMs": 4375,
+   "renderMs": 4114,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -455,7 +455,7 @@
   "door-open": {
    "seconds": 8,
    "peakDbfs": -32.79,
-   "renderMs": 4460,
+   "renderMs": 4050,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -468,7 +468,7 @@
   "anechoic": {
    "seconds": 18,
    "peakDbfs": -30.95,
-   "renderMs": 4898,
+   "renderMs": 3889,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -497,7 +497,7 @@
   "anechoic-nobody": {
    "seconds": 18,
    "peakDbfs": -43.96,
-   "renderMs": 3996,
+   "renderMs": 4353,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -518,7 +518,7 @@
   "charge": {
    "seconds": 15,
    "peakDbfs": -8.56,
-   "renderMs": 6097,
+   "renderMs": 5311,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -556,7 +556,7 @@
   "reload": {
    "seconds": 9,
    "peakDbfs": -2.23,
-   "renderMs": 5373,
+   "renderMs": 4010,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -577,7 +577,7 @@
   "world": {
    "seconds": 14,
    "peakDbfs": -4.46,
-   "renderMs": 6418,
+   "renderMs": 5790,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
