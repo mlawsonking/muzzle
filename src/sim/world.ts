@@ -251,3 +251,27 @@ export function step(world: World, input: Input): SimEvent[] {
 export function serializeMemory(world: World): JsonValue {
   return world.brains[0] ? world.brains[0].serialize() : null;
 }
+
+/** Debug/test helper: place the player at (x, z) if a body fits there. Returns false otherwise. */
+export function teleportPlayer(world: World, x: number, z: number, yaw?: number): boolean {
+  const p = world.player;
+  const pos = { x, z };
+  syncDoors(world);
+  if (!roomAt(world.level, pos) || world.level.collision.circleBlocked(pos, p.radius)) return false;
+  p.pos = { ...pos }; p.prevPos = { ...pos }; p.vel = { x: 0, z: 0 };
+  if (yaw !== undefined) { p.yaw = yaw; p.prevYaw = yaw; }
+  p.roomId = roomAt(world.level, pos)!.id;
+  return true;
+}
+
+/** Debug/test helper: place a hunter at (x, z) if it fits. */
+export function teleportHunter(world: World, x: number, z: number, index = 0): boolean {
+  const h = world.hunters[index];
+  if (!h) return false;
+  const pos = { x, z };
+  syncDoors(world);
+  if (!roomAt(world.level, pos) || world.level.collision.circleBlocked(pos, h.radius)) return false;
+  h.pos = { ...pos }; h.prevPos = { ...pos }; h.vel = { x: 0, z: 0 };
+  h.roomId = roomAt(world.level, pos)!.id;
+  return true;
+}

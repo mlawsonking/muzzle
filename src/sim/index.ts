@@ -3,7 +3,7 @@ export * from './types';
 export * from './constants';
 export { WEAPONS, effectiveFireInterval } from './weapons';
 export { SOUND_LOUDNESS, FOOTSTEP_LOUDNESS, propagate, emitSound, syncDoors } from './sound';
-export { createWorld, step, getLevel, makeInput, NEUTRAL_INPUT, serializeMemory, type WorldOptions } from './world';
+export { createWorld, step, getLevel, makeInput, NEUTRAL_INPUT, serializeMemory, teleportPlayer, teleportHunter, type WorldOptions } from './world';
 export { buildLevel, validateLevel, roomAt, roomById } from './level/level';
 export { LEVEL_M1 } from './level/m1';
 export { CollisionWorld, type RaycastOptions } from './collision';
