@@ -21,6 +21,10 @@ export interface CautiousOptions {
   freezeDist?: number;
   /** crouch-walk when the hunter sounds closer than this (m) */
   sneakDist?: number;
+  /** vary habits: random relay order and a random detour through a doorway on the way to each relay */
+  varied?: boolean;
+  /** a human-paced player: never runs, pauses 2-4 s at each doorway to listen, waits out every nearby hunter sound */
+  slow?: boolean;
 }
 
 export class CautiousBot implements Bot {
@@ -47,7 +51,18 @@ export class CautiousBot implements Bot {
     this.aim = new EarAim(this.rng);
     this.freezeDist = opts.freezeDist ?? 10;
     this.sneakDist = opts.sneakDist ?? 30;
+    this.varied = !!opts.varied;
+    this.slow = !!opts.slow;
   }
+  protected readonly varied: boolean;
+  protected readonly slow: boolean;
+  /** seconds between deliberate shots (slow: one aimed shot, then move; never a volley) */
+  protected get shotGap(): number { return this.slow ? 4.5 : 0.7; }
+  private via: { goal: string; p: Vec2 | null } | null = null;
+  private doorPause: { until: number; door: string } | null = null;
+  private lastDoorPaused: Record<string, number> = {};
+  private thrownSeen = 0;
+  private clearUntil = -1;
 
   state(): string { return this.status; }
 
@@ -56,7 +71,10 @@ export class CautiousBot implements Bot {
     const me = o.self;
     const now = o.time;
     this.ear.update(o);
-    if (!this.order) this.order = relayTour(o);
+    if (!this.order) {
+      this.order = relayTour(o);
+      if (this.varied) for (let i = this.order.length - 1; i > 0; i--) { const j = Math.floor(this.rng.next() * (i + 1)); [this.order[i], this.order[j]] = [this.order[j]!, this.order[i]!]; }
+    }
     if (me.mag === 0 && !me.reloading) input.reload = true;
 
     // flash showed it: whether or not we hit, get out of its line
@@ -74,7 +92,7 @@ export class CautiousBot implements Bot {
       const threat = f && now - f.time < 0.8 ? f.pos : this.ear.shriekPos!;
       if (f && f.direct && now - f.time < 0.8 && f.dEst < 16 && now - this.ear.lastShriek > 0.5) {
         this.status = 'fight';
-        if (aimAndFire(o, threat, input, this.aim.ready(now) && now - this.lastShot > 0.7, 0.07, this.aim.error(now))) this.lastShot = now;
+        if (aimAndFire(o, threat, input, this.aim.ready(now) && now - this.lastShot > this.shotGap, 0.07, this.aim.error(now))) this.lastShot = now;
         return input;
       }
       if (!this.escape) this.beginEscape(o, threat);
@@ -93,7 +111,7 @@ export class CautiousBot implements Bot {
           return input;
         }
         const d = this.walker.steer(o, this.escape.to, input);
-        input.run = this.ear.charged(now) && me.stamina > 0.2;
+        input.run = !this.slow && this.ear.charged(now) && me.stamina > 0.2;
         input.crouch = !input.run;
         if (d < 0.6) { input.moveZ = 0; input.crouch = true; }
         return input;
@@ -109,12 +127,17 @@ export class CautiousBot implements Bot {
       input.crouch = true;
       const f = this.ear.last!;
       if (f.direct && f.dEst < 2.6 && now - this.ear.lastSteps < 0.5) {
-        if (aimAndFire(o, f.pos, input, this.aim.ready(now) && now - this.lastShot > 0.7, 0.07, this.aim.error(now))) { this.lastShot = now; this.beginEscape(o, f.pos); }
+        if (aimAndFire(o, f.pos, input, this.aim.ready(now) && now - this.lastShot > this.shotGap, 0.07, this.aim.error(now))) { this.lastShot = now; this.beginEscape(o, f.pos); }
       }
       return input;
     }
     if (this.frozenSince >= 0 && recent < 8 && dH < this.freezeDist + 4) { input.crouch = true; this.status = 'freeze'; return input; }
     this.frozenSince = -1;
+    // slow: wait out every nearby hunter sound (crouched, still) until 10 s of quiet
+    // (but not right after throwing a relay: the clunk will bring it, so get clear first)
+    const thrown = o.objective.relaysThrown.length;
+    if (thrown !== this.thrownSeen) { this.thrownSeen = thrown; this.clearUntil = now + 25; }
+    if (this.slow && dH < 25 && recent < 10 && (now > this.clearUntil || dH < 8)) { this.status = 'wait-out'; input.crouch = true; return input; }
 
     // 5. objective, quietly; like a person in the dark it stops now and then to listen
     const g = this.goal(o);
@@ -125,10 +148,36 @@ export class CautiousBot implements Bot {
       return input;
     }
     if (now >= this.listenUntil + this.listenLen) { this.listenUntil = now + 12 + this.rng.next() * 12; this.listenLen = 4 + this.rng.next() * 5; }
+    // slow: stop 2-4 s at each doorway to listen, as a person would
+    if (this.slow && g.kind !== 'board') {
+      if (this.doorPause && now < this.doorPause.until) { this.status = 'listen'; input.crouch = true; return input; }
+      for (const d of o.level.def.doorways) {
+        if (dist(d.at, me.pos) > 1.0 || now - (this.lastDoorPaused[d.id] ?? -1e9) < 20) continue;
+        this.lastDoorPaused[d.id] = now;
+        this.doorPause = { until: now + 2 + this.rng.next() * 2, door: d.id };
+        this.status = 'listen'; input.crouch = true;
+        return input;
+      }
+    }
     const sneak = (dH < this.sneakDist && recent < 20) || (g.kind === 'wait');
     input.crouch = sneak;
     this.status = sneak ? 'sneak' : 'objective';
-    return this.doGoal(o, g, input);
+    // varied: a random detour through a doorway on the way to each relay
+    if (this.varied && g.kind === 'relay') {
+      if (!this.via || this.via.goal !== g.id) {
+        const direct = dist(me.pos, g.stand);
+        const cands = o.level.def.doorways.filter((d) => !d.door?.locked && dist(me.pos, d.at) + dist(d.at, g.stand) < direct * 1.15 + 4 && dist(me.pos, d.at) > 4);
+        this.via = { goal: g.id, p: cands.length ? { ...cands[Math.floor(this.rng.next() * cands.length)]!.at } : null };
+        this.walker.reset();
+      }
+      if (this.via.p) {
+        if (dist(me.pos, this.via.p) < 1.2) { this.via.p = null; this.walker.reset(); }
+        else { this.walker.steer(o, this.via.p, input); return input; }
+      }
+    }
+    const out = this.doGoal(o, g, input);
+    if (this.slow) out.run = false;
+    return out;
   }
 
   protected goal(o: BotObservation): Goal { return objectiveGoal(o, this.order!, this.waitSpot); }

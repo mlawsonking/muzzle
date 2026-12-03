@@ -17,7 +17,7 @@ import { roomAt } from '../level/level';
 import { dist, norm, wrapAngle, yawOf } from '../math';
 import type { HunterBrain, HunterContext, HunterCue, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, SoundKind, Vec2 } from '../types';
 import {
-  addSpot, bump, classifyCadence, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, ROOM_CAP, share,
+  addSpot, ambushDoors, bump, classifyCadence, favouredFirstRelay, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, ROOM_CAP, share,
   STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
 } from './memory';
 
@@ -40,6 +40,8 @@ export const CAMP_LIMIT = 24;
 /** after being hit it stays wary this long: no long open-line charges (WARY_CHARGE_RANGE) */
 export const WARY_TIME = 20;
 export const WARY_CHARGE_RANGE = 6;
+/** after giving up it avoids the area where it lost the player for this long (s) */
+export const GIVE_UP_LEAVE = 90;
 /** belief uncertainty grows this fast (m/s) while nothing new is heard */
 const BELIEF_GROWTH = 0.6;
 /** hits within this window diminish the next stagger */
@@ -124,6 +126,9 @@ export class AuditorBrain implements HunterBrain {
   private priorFound: { x: number; z: number; n: number }[] = [];
   private checkingSpot: Vec2 | null = null;
   private learnedLeft = 0;
+  /** heard a relay thrown tonight */
+  private relayHeard = false;
+  private openingPoint: Vec2 | null = null;
 
   // attraction / pacing
   private ignoreWorldUntil = 0;
@@ -163,6 +168,7 @@ export class AuditorBrain implements HunterBrain {
     const now = ctx.time;
     const player = ev.source === 'player' || ev.kind === 'lift-call' || ev.kind === 'panel-denied';
     if (ev.kind === 'gunshot') this.lastGunshot = now;
+    if (ev.kind === 'relay-clunk' && !this.relayHeard) { this.relayHeard = true; bump(this.mem.firstRelay, ev.sourceId, 1, FIRST_RELAY_CAP); }
     if (ev.source === 'player') { this.lastPlayerHeard = now; this.campTimer = 0; }
     const ap = { x: p.apparentPos.x, z: p.apparentPos.z };
     // the dish turns toward anything it hears
@@ -311,7 +317,9 @@ export class AuditorBrain implements HunterBrain {
     this.stepDb = 0;
 
     // touch: contact always means attack (never while staggered)
-    if (h.mode !== 'staggered' && h.mode !== 'attack' && ctx.touch() !== null) this.startAttack(ctx, true, h.mode === 'charge');
+    // (disengaging after an isolated hit it shoulders past instead: it is getting out of the line of fire)
+    const disengaging = h.mode === 'investigate' && this.sub === 'retreat';
+    if (h.mode !== 'staggered' && h.mode !== 'attack' && !disengaging && ctx.touch() !== null) this.startAttack(ctx, true, h.mode === 'charge');
 
     this.react(ctx);
     this.campGuard(ctx, dt);
@@ -407,7 +415,7 @@ export class AuditorBrain implements HunterBrain {
   private startRoam(ctx: HunterContext): void {
     this.setMode(ctx, 'roam', 'walk');
     this.committed = false;
-    this.goal = this.pickRoamGoal(ctx);
+    this.goal = this.openingAmbush(ctx) ?? this.pickRoamGoal(ctx);
     this.listenAt = ctx.time + 10 + ctx.random() * 14;
   }
 
@@ -441,6 +449,13 @@ export class AuditorBrain implements HunterBrain {
     const r = this.goal ? this.goTo(ctx, this.goal, speed) : 'arrived';
     if (r !== 'moving') {
       if (h.roomId) this.visited[h.roomId] = now;
+      // interception: before any relay is thrown, it waits on the way to the relay the player always takes first
+      const open = this.sub !== 'leave' ? this.openingAmbush(ctx) : null;
+      if (open) {
+        if (dist(open, h.pos) < 1.5) { this.sub = 'ambush'; this.subUntil = now + 40 + ctx.random() * 40; this.cue(ctx, 'listening-stop'); }
+        else { this.sub = 'walk'; this.goal = open; }
+        return;
+      }
       // it checks the places it has found the player before (learned hiding): it stands over them and listens
       if (this.checkingSpot && dist(this.checkingSpot, h.pos) < 1.5) {
         this.checkingSpot = null;
@@ -536,13 +551,38 @@ export class AuditorBrain implements HunterBrain {
     return best;
   }
 
+  /** Before any relay is heard tonight: a waiting point on the approach to the relay the player habitually takes first. */
+  private openingAmbush(ctx: HunterContext): Vec2 | null {
+    if (this.relayHeard) return null;
+    const id = favouredFirstRelay(this.mem);
+    if (!id) return null;
+    if (this.openingPoint) return this.openingPoint;
+    const relay = ctx.level.def.relays.find((r) => r.id === id);
+    if (!relay) return null;
+    // the doorway into the relay's room it has heard the player use most (else the one nearest the lift lobby)
+    const doors = ctx.level.def.doorways.filter((d) => (d.a === relay.roomId || d.b === relay.roomId) && !d.door?.locked);
+    if (!doors.length) return null;
+    const lobby = ctx.level.def.lift.panelPos;
+    doors.sort((a, b) => (this.mem.doors[b.id] ?? 0) - (this.mem.doors[a.id] ?? 0) || dist(a.at, lobby) - dist(b.at, lobby));
+    const d = doors[0]!;
+    // stand outside the room, a little off the doorway, well clear of the relay (no camping)
+    const outer = d.a === relay.roomId ? d.b : d.a;
+    const room = ctx.level.def.rooms.find((r) => r.id === outer)!.rect;
+    const c = { x: (room.x0 + room.x1) / 2, z: (room.z0 + room.z1) / 2 };
+    const dir = norm({ x: c.x - d.at.x, z: c.z - d.at.z });
+    let p = this.snap(ctx, { x: d.at.x + dir.x * 2, z: d.at.z + dir.z * 2 });
+    for (let k = 3; k < 8 && dist(p, relay.pos) < CAMP_RADIUS + 1.5; k++) p = this.snap(ctx, { x: d.at.x + dir.x * k, z: d.at.z + dir.z * k });
+    this.openingPoint = p;
+    return p;
+  }
+
   /** Interception: sometimes wait beside a doorway it has learned the player favours. */
   private pickAmbush(ctx: HunterContext): Vec2 | null {
-    const entries = Object.keys(this.mem.doors).sort().map((k) => [k, this.mem.doors[k]!] as const).filter(([, n]) => n >= 3);
-    if (!entries.length || ctx.random() > 0.3) return null;
-    entries.sort((a, b) => b[1] - a[1]);
-    const top = entries.slice(0, 3);
-    const d = ctx.level.def.doorways.find((x) => x.id === top[Math.floor(ctx.random() * top.length)]![0]);
+    const ids = ambushDoors(this.mem).slice(0, 3);
+    if (!ids.length) return null;
+    const strength = this.mem.doors[ids[0]!]!;
+    if (ctx.random() > Math.min(0.6, 0.12 * strength)) return null;
+    const d = ctx.level.def.doorways.find((x) => x.id === ids[Math.floor(ctx.random() * ids.length)]);
     if (!d || d.door?.locked) return null;
     const side = ctx.random() < 0.5 ? -1 : 1;
     const off = d.normalAxis === 'x' ? { x: side * 1.4, z: 0 } : { x: 0, z: side * 1.4 };
@@ -670,6 +710,8 @@ export class AuditorBrain implements HunterBrain {
     if (this.sub === 'regroup') {
       this.posture = 'listening';
       if (now < this.subUntil) return;
+      // it lay in wait after a point-blank hit and the player out-waited it in silence: it gives up and leaves the area
+      if (this.pointBlank && now - this.lastPlayerHeard > now - this.modeStart) { this.pointBlank = false; this.giveUp(ctx); return; }
       this.goal = this.pickApproach(ctx);
       this.sub = 'approach';
       if (!this.goal) { this.startSearch(ctx, false); return; }
@@ -862,6 +904,17 @@ export class AuditorBrain implements HunterBrain {
     this.goal = this.points[0] ?? null;
   }
 
+  /** Patience pays: it gives up on the player, goes quiet and drifts well away from where it lost them for a while. */
+  private giveUp(ctx: HunterContext): void {
+    const now = ctx.time;
+    this.cue(ctx, 'give-up');
+    this.leaveFrom = this.belief ? { ...this.belief.pos } : { ...ctx.hunter.pos };
+    this.leaveUntil = now + GIVE_UP_LEAVE;
+    this.belief = null;
+    this.vocalPhase = false; this.phaseUntil = now + 25 + ctx.random() * 25;
+    this.startRoam(ctx);
+  }
+
   /** Sweep a whole room (the lift lobby during the finale): a grid of points, nearest first. */
   private startAreaSearch(ctx: HunterContext, roomId: string): void {
     const room = ctx.level.def.rooms.find((r) => r.id === roomId);
@@ -882,12 +935,7 @@ export class AuditorBrain implements HunterBrain {
   private stepSearch(ctx: HunterContext): void {
     const now = ctx.time;
     if (now >= this.searchEnd || !this.points.length) {
-      this.cue(ctx, 'give-up');
-      this.leaveFrom = this.belief ? { ...this.belief.pos } : { ...ctx.hunter.pos };
-      this.leaveUntil = now + 45;
-      this.belief = null;
-      this.vocalPhase = false; this.phaseUntil = now + 25 + ctx.random() * 25; // and goes quiet
-      this.startRoam(ctx);
+      this.giveUp(ctx);
       return;
     }
     if (now < this.pauseUntil) {

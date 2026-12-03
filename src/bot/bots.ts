@@ -270,13 +270,15 @@ export class TurretBot implements Bot {
   }
 }
 
-export const BOT_NAMES = ['cautious', 'runner', 'hider', 'hider-rotate', 'turret', 'random', 'objective', 'objective-walk'] as const;
+export const BOT_NAMES = ['cautious', 'cautious-varied', 'cautious-slow', 'runner', 'hider', 'hider-rotate', 'turret', 'random', 'objective', 'objective-walk'] as const;
 
 export function makeBot(name: string, seed: number): Bot {
   if (name === 'random') return new RandomWalkBot(seed);
   if (name === 'objective') return new ObjectiveBot(seed);
   if (name === 'objective-walk') return new ObjectiveBot(seed, { allowRun: false });
   if (name === 'cautious') return new CautiousBot(seed);
+  if (name === 'cautious-varied') return new CautiousBot(seed, { varied: true });
+  if (name === 'cautious-slow') return new CautiousBot(seed, { slow: true });
   if (name === 'runner') return new RunnerBot(seed);
   if (name === 'hider') return new HiderBot(seed);
   if (name === 'turret') return new TurretBot(seed);
