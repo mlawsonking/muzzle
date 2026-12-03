@@ -150,7 +150,8 @@ void main() {
     float gun = 1.0 - step(0.045, texture2D(uDepth, vUv).r);
     burnMask = 1.0 - gun;
     // burn-in: bright regions saturate the retina more than mid-tones
-    vec3 burn = disp * (0.55 + 0.75 * smoothstep(0.05, 0.7, luma(disp))) * uGain * burnMask;
+    // contrast-expanded burn: a dark figure against a lit wall must remain a clear hole in the memory
+    vec3 burn = pow(disp, vec3(1.35)) * (0.6 + 0.9 * smoothstep(0.05, 0.7, luma(disp))) * uGain * burnMask;
     gl_FragColor = vec4(max(old * uRatio, burn), gun);
   } else {
     gl_FragColor = vec4(prevAt(vUv) * uRatio, texture2D(uPrev, vUv).a);
@@ -209,7 +210,7 @@ void main() {
     float wav = smoothstep(0.2, 2.5, uMemAge) * 0.0025;
     muv += vec2(sin(uv.y * 23.0 + uMemAge * 1.7), cos(uv.x * 19.0 + uMemAge * 1.3)) * wav;
     if (all(greaterThan(muv, vec2(0.0))) && all(lessThan(muv, vec2(1.0)))) {
-      float blurR = 1.0 + sqrt(uMemAge) * 4.0;
+      float blurR = 1.0 + sqrt(uMemAge) * 2.2;
       vec3 m = memAt(muv, blurR);
       vec3 mb = memAt(muv, blurR * 4.0 + 3.0);
       if (hole > 0.0) {
@@ -231,7 +232,7 @@ void main() {
       float shift = smoothstep(0.02, 0.7, uMemAge);
       float edge = max(0.0, l - lb * 0.85);
       vec3 warm = m;
-      vec3 phos = vec3(0.58, 1.0, 0.74) * (l * mix(0.85, 0.35, shift) + edge * (1.0 + 1.6 * shift));
+      vec3 phos = vec3(0.58, 1.0, 0.74) * (l * mix(0.9, 0.55, shift) + edge * (1.0 + 1.6 * shift));
       vec3 mcol = mix(warm, phos, shift);
       // never saturated red: pull reds toward amber in reduced-flash mode
       if (uReduced > 0.5) mcol = mix(mcol, vec3(luma(mcol)) * vec3(1.0, 0.92, 0.78), 0.5);

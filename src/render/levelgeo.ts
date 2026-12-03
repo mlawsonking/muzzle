@@ -222,7 +222,9 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     const w = Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z);
     const ux = (f.b.x - f.a.x) / w, uz = (f.b.z - f.a.z) / w;
     const yaw = Math.atan2(-uz, ux); // local +x along the opening
-    const frameMat: MatKey = heavy || isLift ? 'hazard' : 'metalDark';
+    // relay rooms are marked at every entrance: hazard-striped frames (plus a glyph, see buildSigns)
+    const relayDoor = def.relays.some((r) => r.roomId === d.a || r.roomId === d.b);
+    const frameMat: MatKey = heavy || isLift || relayDoor ? 'hazard' : 'metalDark';
     const depth = 0.24, jw = 0.1;
     const fb = new Buckets();
     const dg = new THREE.Group(); dg.name = 'door:' + d.id;
@@ -299,7 +301,9 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     if (room.kind === 'anechoic' || room.kind === 'lift') continue;
     const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
     const rand = rng(hashStr(w.roomId) + w.id * 7);
-    if (len > 3 && rand() < 0.45 * detail) {
+    // keep the floor-plan boards clear
+    const nearBoard = BOARD_SPOTS.some((b) => b.roomId === w.roomId && Math.abs((w.a.x + w.b.x) / 2 - b.x) < (Math.abs(w.a.x - w.b.x) / 2 + 1.5) && Math.abs((w.a.z + w.b.z) / 2 - b.z) < (Math.abs(w.a.z - w.b.z) / 2 + 1.5));
+    if (len > 3 && !nearBoard && rand() < 0.45 * detail) {
       const t = 0.15 + rand() * 0.7;
       const x = w.a.x + (w.b.x - w.a.x) * t + w.normal.x * 0.05, z = w.a.z + (w.b.z - w.a.z) * t + w.normal.z * 0.05;
       const yaw = Math.atan2(w.normal.x, w.normal.z);
@@ -417,7 +421,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     lamp.position.set(cx + f.x * 0.115 + f.z * 0.18, 1.68, cz + f.z * 0.115 - f.x * 0.18);
     roomGroups.get(rd.roomId)!.add(lamp);
     lamp.layers.enable(SELF_LIT_LAYER);
-    const halo = mkHalo(new THREE.Color(0xff2000), 0.22); halo.position.copy(lamp.position).add(new THREE.Vector3(f.x * 0.02, 0, f.z * 0.02));
+    const halo = mkHalo(new THREE.Color(0xff2000), 0.36); halo.position.copy(lamp.position).add(new THREE.Vector3(f.x * 0.02, 0, f.z * 0.02));
     roomGroups.get(rd.roomId)!.add(halo);
     halo.layers.enable(SELF_LIT_LAYER);
     const led: LedView = { roomId: rd.roomId, pos: lamp.position.clone().add(new THREE.Vector3(f.x * 0.1, 0, f.z * 0.1)), color: new THREE.Color(0xff2000), period: 0, bead: lampMat, halo, phase: 0, level: 1 };
@@ -463,6 +467,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
 
   // ------------------------------------------------------------------ signage + story decals
   buildSigns(level, atlas, decals);
+  for (const b of buildBoards(level, disposables)) roomGroups.get(b.roomId)!.add(b.mesh);
   const atlasTex = atlas.texture(); disposables.push(atlasTex);
   const decalMat = new THREE.MeshStandardMaterial({ map: atlasTex, transparent: true, depthWrite: false, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   disposables.push(decalMat);
@@ -493,9 +498,10 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
         const t = rs.thrown ? 1 : rs.progress * 0.85;
         v.lever.rotation.x = 1.0 - t * 2.0; // up -> down
         let c: number, k: number;
-        if (rs.thrown) { c = 0x30ff40; k = 2.2; }
-        else if (rs.progress > 0) { c = 0xffa010; k = 1.2 + rs.progress * 1.5; }
-        else { c = 0xff2a10; k = 0.9; }
+        // unthrown: small slow-blinking red (soft edges, 0.4 Hz); being thrown: amber pulse; thrown: steady amber
+        if (rs.thrown) { c = 0xffa018; k = 2.0; }
+        else if (rs.progress > 0) { c = 0xffa010; k = 1.0 + rs.progress * 1.2; }
+        else { const ph = (time / 2.4) % 1; c = 0xff2a10; k = 0.12 + 1.6 * smoothstep(0, 0.08, ph) * (1 - smoothstep(0.45, 0.53, ph)); }
         v.lamp.color.setHex(c).multiplyScalar(k);
         (v.halo.material as THREE.SpriteMaterial).color.setHex(c).multiplyScalar(k * 0.25);
         v.led.color.setHex(c); v.led.level = k * 0.5;
@@ -926,6 +932,8 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
     }
   }
 
+  wayfinding(level, atlas, decals, wallAt);
+
   // big spray stencils on the longest wall of large rooms
   const big: [string, string, string][] = [
     ['machine_hall', 'MACHINE HALL 3', '#d8d2c0'], ['coolant', 'COOLANT', '#d8d2c0'], ['flooded_hall', 'PUMP HALL', '#d8d2c0'],
@@ -951,7 +959,7 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
   const hall = atlas.add('arrow:hall', 512, 108, (g, w, h) => S.paintArrow(g, w, h, '#c99a1d', 'MACHINE HALL', false, 78));
   const pump = atlas.add('arrow:pump', 512, 108, (g, w, h) => S.paintArrow(g, w, h, '#c99a1d', 'PUMP HALL', false, 79));
   decals('spine').wall(20, 2.2, 26, 0, 1, 1.6, 0.33, lift);
-  decals('spine').wall(30, 2.2, 26, 0, 1, 2.0, 0.4, hall);
+  decals('spine').wall(41.5, 2.2, 26, 0, 1, 2.0, 0.4, hall);
   decals('spine').wall(44.5, 2.2, 29, 0, -1, 1.8, 0.37, pump);
   decals('spine').wall(27, 2.2, 29, 0, -1, 1.6, 0.33, lift);
   const s3 = atlas.add('floor:s3', 256, 128, (g, w, h) => S.paintStencil(g, w, h, 'S3', '#c99a1d', 9));
@@ -1006,4 +1014,215 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
       decals('flooded_hall').wall(w.a.x + (w.b.x - w.a.x) * t, 0.35, w.a.z + (w.b.z - w.a.z) * t, w.normal.x, w.normal.z, 2.02, 0.7, tide);
     }
   }
+}
+
+// ================================================================================================
+// Wayfinding: what a real facility would have on its walls.
+// ================================================================================================
+const BOARD_SPOTS = [
+  { roomId: 'lobby', x: 11, z: 24.6, nx: -1, nz: 0, y: 1.72 },
+  { roomId: 'spine', x: 31.0, z: 26, nx: 0, nz: 1, y: 1.6 },
+];
+const relayLetter = (label: string): string => (/Relay\s+([A-Z])/i.exec(label)?.[1] ?? '?').toUpperCase();
+
+/** Next doorway (index) from `from` toward room `to`, by BFS over the doorway graph. */
+function routeTable(level: Level): (from: string, to: string) => number | null {
+  const def = level.def;
+  const adj = new Map<string, { to: string; d: number }[]>();
+  def.doorways.forEach((d, i) => {
+    for (const [a, b] of [[d.a, d.b], [d.b, d.a]] as const) { let l = adj.get(a); if (!l) adj.set(a, (l = [])); l.push({ to: b, d: i }); }
+  });
+  const dist = new Map<string, Map<string, number>>();
+  for (const r of def.rooms) {
+    const m = new Map<string, number>([[r.id, 0]]);
+    const q = [r.id];
+    while (q.length) { const c = q.shift()!; for (const e of adj.get(c) ?? []) if (!m.has(e.to)) { m.set(e.to, m.get(c)! + 1); q.push(e.to); } }
+    dist.set(r.id, m);
+  }
+  return (from, to) => {
+    if (from === to) return null;
+    const dt = dist.get(to)!;
+    let best: { d: number; k: number } | null = null;
+    for (const e of adj.get(from) ?? []) { const k = dt.get(e.to) ?? 1e9; if (!best || k < best.k) best = { d: e.d, k }; }
+    return best ? best.d : null;
+  };
+}
+
+/** Direction stencils beside doorways in corridors and junction rooms; relay glyphs over relay-room doors. */
+function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, wallAt: (roomId: string, x: number, z: number, nx: number, nz: number, margin: number) => boolean): void {
+  const def = level.def;
+  const next = routeTable(level);
+  const targets = [
+    ...def.relays.map((r) => ({ room: r.roomId, label: 'RELAY ' + relayLetter(r.label) })),
+    { room: def.lift.lobbyRoomId, label: 'LIFT' },
+  ];
+  const doorCount = new Map<string, number>();
+  for (const d of def.doorways) for (const r of [d.a, d.b]) doorCount.set(r, (doorCount.get(r) ?? 0) + 1);
+  for (const room of def.rooms) {
+    const junction = room.kind === 'corridor' || room.kind === 'lobby' || (doorCount.get(room.id) ?? 0) >= 4;
+    if (!junction) continue;
+    const byDoor = new Map<number, string[]>();
+    for (const t of targets) { const d = next(room.id, t.room); if (d !== null) { let l = byDoor.get(d); if (!l) byDoor.set(d, (l = [])); l.push(t.label); } }
+    for (const [di, labels] of byDoor) {
+      const d = def.doorways[di]!;
+      const rc = { x: (room.rect.x0 + room.rect.x1) / 2, z: (room.rect.z0 + room.rect.z1) / 2 };
+      const nx = d.normalAxis === 'x' ? Math.sign(rc.x - d.at.x) : 0, nz = d.normalAxis === 'z' ? Math.sign(rc.z - d.at.z) : 0;
+      // the door plate takes side +1 when it can: signs prefer side -1
+      for (const side of [-1, 1]) {
+        const off = d.width / 2 + 0.62;
+        const x = d.normalAxis === 'z' ? d.at.x + side * off : d.at.x, z = d.normalAxis === 'x' ? d.at.z + side * off : d.at.z;
+        if (!wallAt(room.id, x, z, nx, nz, 0.5)) continue;
+        // arrow points at the door, in the viewer's screen space (right = (nz, -nx))
+        const toDoor = (d.at.x - x) * nz + (d.at.z - z) * -nx;
+        const left = toDoor < 0;
+        labels.sort().forEach((label, i) => {
+          const reg = atlas.add(`way:${label}:${left ? 'l' : 'r'}`, 512, 100, (g, w, h) => { S.paintArrow(g, w, h, '#d6a422', label, left, hashStr(label)); g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(18,18,16,0.92)'; g.fillRect(0, h * 0.06, w, h * 0.88); g.globalCompositeOperation = 'source-over'; });
+          decals(room.id).wall(x, 2.05 - i * 0.24, z, nx, nz, 0.95, 0.19, reg);
+        });
+        break;
+      }
+    }
+  }
+  // relay glyph over (or beside) each entrance to a relay room, on the outside
+  for (const r of def.relays) {
+    const L = relayLetter(r.label);
+    const reg = atlas.add('glyph:' + L, 256, 256, (g, w, h) => paintRelayGlyph(g, w, h, L));
+    for (const d of def.doorways) {
+      if (d.a !== r.roomId && d.b !== r.roomId) continue;
+      const outside = d.a === r.roomId ? d.b : d.a;
+      const or = def.rooms[level.roomIndex[outside]!]!;
+      const rc = { x: (or.rect.x0 + or.rect.x1) / 2, z: (or.rect.z0 + or.rect.z1) / 2 };
+      const nx = d.normalAxis === 'x' ? Math.sign(rc.x - d.at.x) : 0, nz = d.normalAxis === 'z' ? Math.sign(rc.z - d.at.z) : 0;
+      if (or.ceiling >= 2.75) decals(outside).wall(d.at.x, Math.min(or.ceiling - 0.22, 2.55), d.at.z, nx, nz, 0.34, 0.34, reg);
+      else {
+        const x = d.normalAxis === 'z' ? d.at.x - (d.width / 2 + 0.35) : d.at.x, z = d.normalAxis === 'x' ? d.at.z - (d.width / 2 + 0.35) : d.at.z;
+        if (wallAt(outside, x, z, nx, nz, 0.2)) decals(outside).wall(x, 1.3, z, nx, nz, 0.3, 0.3, reg);
+      }
+    }
+  }
+}
+
+function paintRelayGlyph(g: CanvasRenderingContext2D, w: number, h: number, letter: string): void {
+  g.fillStyle = '#c9a019'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#111'; g.lineWidth = w * 0.06; g.strokeRect(w * 0.05, h * 0.05, w * 0.9, h * 0.9);
+  // lightning bolt
+  g.fillStyle = '#111';
+  g.beginPath();
+  g.moveTo(w * 0.58, h * 0.12); g.lineTo(w * 0.3, h * 0.55); g.lineTo(w * 0.48, h * 0.55); g.lineTo(w * 0.38, h * 0.88); g.lineTo(w * 0.72, h * 0.42); g.lineTo(w * 0.53, h * 0.42); g.closePath(); g.fill();
+  g.font = `700 ${h * 0.3}px "DIN Condensed","Arial Narrow",Impact,sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(letter, w * 0.78, h * 0.76);
+}
+
+/** Wall-mounted floor plans drawn from Level data, oriented to the viewer ("forward is up"). */
+function buildBoards(level: Level, disposables: { dispose(): void }[]): { roomId: string; mesh: THREE.Group }[] {
+  const boards = BOARD_SPOTS.filter((b) => level.roomIndex[b.roomId] !== undefined);
+  const out: { roomId: string; mesh: THREE.Group }[] = [];
+  const W = 1.7, H = 1.25;
+  for (const b of boards) {
+    const c = document.createElement('canvas');
+    c.width = 2048; c.height = Math.round(2048 * (H / W));
+    paintPlan(c.getContext('2d')!, c.width, c.height, level, { x: -b.nx, z: -b.nz }, { x: b.x + b.nx * 1.2, z: b.z + b.nz * 1.2 });
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    // printed sheet under scratched perspex: a mid-grey albedo so one flash at 2-3 m reads, not clips
+    const mat = new THREE.MeshStandardMaterial({ map: tex, color: 0x6e6e6e, roughness: 0.55, metalness: 0 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.5, metalness: 0.7 });
+    const plane = new THREE.PlaneGeometry(W, H);
+    const frame = new THREE.BoxGeometry(W + 0.08, H + 0.08, 0.03);
+    disposables.push(tex, mat, frameMat, plane, frame);
+    const grp = new THREE.Group();
+    const fm = new THREE.Mesh(frame, frameMat); fm.position.z = 0.012; fm.castShadow = fm.receiveShadow = true;
+    const pm = new THREE.Mesh(plane, mat); pm.position.z = 0.03; pm.receiveShadow = true;
+    grp.add(fm, pm);
+    grp.position.set(b.x, b.y, b.z);
+    grp.rotation.y = Math.atan2(b.nx, b.nz);
+    grp.updateMatrixWorld(true);
+    out.push({ roomId: b.roomId, mesh: grp });
+  }
+  return out;
+}
+
+function paintPlan(g: CanvasRenderingContext2D, w: number, h: number, level: Level, fwd: { x: number; z: number }, here: { x: number; z: number }): void {
+  const def = level.def;
+  const r = { x: -fwd.z, z: fwd.x };
+  const P = (x: number, z: number): [number, number] => [x * r.x + z * r.z, -(x * fwd.x + z * fwd.z)];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const room of def.rooms) for (const [x, z] of [[room.rect.x0, room.rect.z0], [room.rect.x1, room.rect.z1], [room.rect.x0, room.rect.z1], [room.rect.x1, room.rect.z0]] as const) {
+    const [u, v] = P(x, z); x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+  }
+  const top = h * 0.11, bottom = h * 0.08, side = w * 0.04;
+  const sc = Math.min((w - 2 * side) / (x1 - x0), (h - top - bottom) / (y1 - y0));
+  const ox = side + ((w - 2 * side) - (x1 - x0) * sc) / 2 - x0 * sc, oy = top + ((h - top - bottom) - (y1 - y0) * sc) / 2 - y0 * sc;
+  const T = (x: number, z: number): [number, number] => { const [u, v] = P(x, z); return [ox + u * sc, oy + v * sc]; };
+  const rng0 = rng(31337);
+  // laminated sheet, aged
+  g.fillStyle = '#d9d6cc'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(80,70,50,${rng0() * 0.05})`; g.fillRect(rng0() * w, rng0() * h, rng0() * 30, rng0() * 30); }
+  g.fillStyle = '#16181a'; g.fillRect(0, 0, w, top * 0.78);
+  g.fillStyle = '#e8e4d8'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.font = `700 ${top * 0.36}px "DIN Condensed","Arial Narrow",Arial,sans-serif`;
+  g.fillText('STATION HALCYON  \u00B7  SUBLEVEL 3  \u00B7  FLOOR PLAN', w * 0.03, top * 0.4);
+  // rooms
+  const relayRooms = new Map(def.relays.map((rl) => [rl.roomId, relayLetter(rl.label)] as const));
+  for (const room of def.rooms) {
+    const a = T(room.rect.x0, room.rect.z0), b = T(room.rect.x1, room.rect.z1);
+    const rx = Math.min(a[0], b[0]), ry = Math.min(a[1], b[1]), rw = Math.abs(a[0] - b[0]), rh = Math.abs(a[1] - b[1]);
+    g.fillStyle = relayRooms.has(room.id) ? '#e9d7a2' : room.id === def.lift.carRoomId ? '#a9c7a2' : '#f1efe8';
+    g.fillRect(rx, ry, rw, rh);
+    g.strokeStyle = '#222'; g.lineWidth = 6; g.strokeRect(rx, ry, rw, rh);
+  }
+  // doorways as gaps
+  g.strokeStyle = '#f1efe8'; g.lineWidth = 10;
+  for (const d of def.doorways) {
+    const half = d.width / 2;
+    const [ax, ay] = d.normalAxis === 'x' ? T(d.at.x, d.at.z - half) : T(d.at.x - half, d.at.z);
+    const [bx, by] = d.normalAxis === 'x' ? T(d.at.x, d.at.z + half) : T(d.at.x + half, d.at.z);
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+  }
+  // names
+  g.fillStyle = '#2a2a2a'; g.textAlign = 'center';
+  for (const room of def.rooms) {
+    const a = T(room.rect.x0, room.rect.z0), b = T(room.rect.x1, room.rect.z1);
+    const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, rw = Math.abs(a[0] - b[0]), rh = Math.abs(a[1] - b[1]);
+    const name = room.name.replace(/\s*\(.*\)/, '').toUpperCase();
+    let fs = Math.min(34, rh * 0.28);
+    g.font = `700 ${fs}px "DIN Condensed","Arial Narrow",Arial,sans-serif`;
+    const tw = g.measureText(name).width;
+    if (tw > rw * 0.9) { fs *= (rw * 0.9) / tw; g.font = `700 ${fs}px "DIN Condensed","Arial Narrow",Arial,sans-serif`; }
+    if (fs >= 11) g.fillText(name, cx, relayRooms.has(room.id) ? cy - rh * 0.22 : cy);
+  }
+  // relays: big red symbols
+  for (const rl of def.relays) {
+    const [cx, cy] = T(rl.pos.x, rl.pos.z);
+    const room = def.rooms[level.roomIndex[rl.roomId]!]!;
+    const [mx, my] = T((room.rect.x0 + room.rect.x1) / 2, (room.rect.z0 + room.rect.z1) / 2);
+    g.fillStyle = '#b0160c';
+    g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(mx, my + 10, 44, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = `700 54px "DIN Condensed","Arial Narrow",Arial,sans-serif`; g.textBaseline = 'middle';
+    g.fillText(relayLetter(rl.label), mx, my + 12);
+    g.fillStyle = '#b0160c'; g.font = `700 30px "DIN Condensed","Arial Narrow",Arial,sans-serif`;
+    g.fillText('RELAY ' + relayLetter(rl.label), mx, my + 78);
+  }
+  // lift
+  {
+    const car = def.rooms[level.roomIndex[def.lift.carRoomId]!]!;
+    const [cx, cy] = T((car.rect.x0 + car.rect.x1) / 2, (car.rect.z0 + car.rect.z1) / 2);
+    g.fillStyle = '#1d5a22'; g.font = `700 34px "DIN Condensed","Arial Narrow",Arial,sans-serif`;
+    g.fillText('LIFT', cx, cy);
+  }
+  // you are here
+  {
+    const [cx, cy] = T(here.x, here.z);
+    g.fillStyle = '#d4140a'; g.beginPath(); g.arc(cx, cy, 22, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#d4140a'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, 38, 0, Math.PI * 2); g.stroke();
+    g.font = `700 40px "DIN Condensed","Arial Narrow",Arial,sans-serif`; g.textAlign = 'left';
+    g.fillStyle = '#d4140a';
+    const tx = cx + 52 > w - 330 ? cx - 380 : cx + 52;
+    g.fillText('YOU ARE HERE', tx, cy);
+  }
+  // legend
+  g.textAlign = 'left'; g.fillStyle = '#222';
+  g.font = `700 ${bottom * 0.42}px "DIN Condensed","Arial Narrow",Arial,sans-serif`;
+  g.fillText('RESTORE RELAYS A, B AND C TO POWER THE LIFT.   KEEP NOISE TO A MINIMUM.', w * 0.03, h - bottom * 0.5);
 }

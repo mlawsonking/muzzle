@@ -53,7 +53,7 @@ varying vec2 vUv; varying vec3 vLight; varying float vAlpha; varying vec2 vAtlas
 void main() {
   float age = aParams.x, life = aParams.y, seed = aParams.z, kind = aParams.w;
   float t = clamp(age / life, 0.0, 1.0);
-  float size = aPosSize.w * (0.4 + 2.2 * sqrt(t));
+  float size = aPosSize.w * (0.6 + 3.2 * sqrt(t));
   vec3 center = aPosSize.xyz;
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -66,10 +66,10 @@ void main() {
   vec3 Lv = uLPos - wp;
   vec3 light = (lcSpot(wp, 1.0) + lcFill(wp)) * min(1.0, dot(Lv, Lv) / 1.0);
   vec3 alb = kind < 0.5 ? vec3(0.62, 0.6, 0.57) : kind < 1.5 ? vec3(0.55, 0.5, 0.44) : kind < 2.5 ? vec3(0.8, 0.82, 0.85) : vec3(0.08, 0.07, 0.07);
-  vLight = light * alb * 0.13;
+  vLight = min(light * alb * 0.08, vec3(1.2)); // thin: a lit veil, never an opaque white blob
   float fadeIn = smoothstep(0.03, 0.14, age); // not formed yet during its own flash
-  float dens = kind < 0.5 ? 0.5 : kind < 1.5 ? 0.6 : kind < 2.5 ? 0.35 : 0.6;
-  vAlpha = dens * fadeIn * (1.0 - t) * (1.0 - 0.6 * t);
+  float dens = kind < 0.5 ? 0.16 : kind < 1.5 ? 0.6 : kind < 2.5 ? 0.35 : 0.6;
+  vAlpha = min(0.16, dens * fadeIn * (1.0 - t) * (1.0 - 0.6 * t));
   // incandescent gas only in the first few frames of gun smoke
   vEmit = kind < 0.5 ? vec3(1.0, 0.55, 0.25) * 1.2 * exp(-age / 0.03) : vec3(0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);

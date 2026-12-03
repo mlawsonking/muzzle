@@ -15,9 +15,9 @@ export class DecalAtlas {
   readonly regions = new Map<string, AtlasRegion>();
   constructor(readonly size: number) {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = this.canvas.height = size;
+    this.canvas.width = size; this.canvas.height = size * 2; // tall: shelves grow downward
     this.g = this.canvas.getContext('2d')!;
-    this.g.clearRect(0, 0, size, size);
+    this.g.clearRect(0, 0, size, size * 2);
   }
   /** allocate w x h logical px (scaled for the atlas size), shelf-packed, and paint it */
   add(key: string, w: number, h: number, paint: (g: CanvasRenderingContext2D, w: number, h: number) => void): AtlasRegion {
@@ -27,7 +27,7 @@ export class DecalAtlas {
     const pw = Math.round(w * k), ph = Math.round(h * k);
     let shelf = this.shelves.filter((s) => s.h >= ph && s.x + pw + 2 <= this.size).sort((a, b) => a.h - b.h)[0];
     if (!shelf) {
-      if (this.bottom + ph > this.size) throw new Error('decal atlas full: ' + key + ' ' + JSON.stringify(this.shelves));
+      if (this.bottom + ph > this.size * 2) throw new Error('decal atlas full: ' + key + ' ' + JSON.stringify(this.shelves));
       shelf = { y: this.bottom, h: ph, x: 0 };
       this.shelves.push(shelf);
       this.bottom += ph + 2;
@@ -41,7 +41,8 @@ export class DecalAtlas {
     g.scale(k, k);
     paint(g, w, h);
     g.restore();
-    const r: AtlasRegion = { u0: x / this.size, v0: 1 - (y + ph) / this.size, u1: (x + pw) / this.size, v1: 1 - y / this.size };
+    const H = this.size * 2;
+    const r: AtlasRegion = { u0: x / this.size, v0: 1 - (y + ph) / H, u1: (x + pw) / this.size, v1: 1 - y / H };
     this.regions.set(key, r);
     return r;
   }

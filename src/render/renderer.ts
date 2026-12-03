@@ -129,6 +129,8 @@ interface Stage {
   creatureFactory: ((o: { quality: Quality }) => CreatureHandle) | null;
   viewmodel: ViewmodelHandle;
   disc: THREE.Texture;
+  /** eyeshine: the dish's retro-reflection as a minimum-size pale point (reads at 20-35 m) */
+  shine: THREE.Sprite;
 }
 
 export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level): Renderer {
@@ -179,18 +181,19 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   let deathAt = -1;
   let dbgCore = 0, dbgEmber = 0;
   let deathFreeze = false;
-  let deathHeadY = 1.9;
+  const deathHeadY = 1.85; // aim at the dish of the reared creature, so it fills the upper frame
+  let deathHunter: { x: number; z: number; facing: number } | null = null;
   let dnow = 0;
   let deathFrom = { yaw: 0, pitch: 0 };
   let deathFlashAt = -1;
   let deathFlashUsed = false;
-  let lastHunterSeen: HunterState | null = null;
   // flash shot bookkeeping
   let impactShot: ShotInfo | null = null;
   let pendingSmoke = 0;
   const muzzle = new THREE.Vector3();
   const tmpOff = new THREE.Vector3();
   const muzzleTrue = new THREE.Vector3();
+  const tmpShine = new THREE.Vector3(), tmpShine2 = new THREE.Vector3(), tmpShine3 = new THREE.Vector3();
   const camDir = new THREE.Vector3();
   const tmpV = new THREE.Vector3();
 
@@ -252,7 +255,10 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const viewmodel = fallbackViewmodel();
     attachViewmodel(viewmodel);
     const reflRT = TIER[q].refl ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true }) : null;
-    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc };
+    const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: disc, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, sizeAttenuation: false }));
+    shine.scale.setScalar(0.016); shine.visible = false; shine.renderOrder = 6;
+    scene.add(shine);
+    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
     void loadCreatureFactory().then((f) => { if (f && stage === st) { st.creatureFactory = f; for (const c of st.creatures) { scene.remove(c.object); c.dispose(); } st.creatures = []; } });
     void loadViewmodelFactory().then((f) => {
       if (!f || stage !== st) return;
@@ -274,7 +280,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     camera.remove(st.viewmodel.object);
     st.viewmodel.dispose();
     for (const c of st.creatures) c.dispose();
-    st.level.dispose(); st.fx.dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
+    st.level.dispose(); st.fx.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
     st.spot.shadow.map?.dispose();
   }
   function applySize(st: Stage): void {
@@ -299,7 +305,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   function resetEffects(): void {
     stage?.fx.reset();
     if (stage) stage.post.clearMemory(gl);
-    memAge = 1e9; capturedFor = -1; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false;
+    memAge = 1e9; capturedFor = -1; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false; deathHunter = null;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -353,18 +359,17 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // death: the camera is wrenched toward the hunter
     if (deathAt >= 0) {
       const t = (dnow - deathAt) / 1000;
-      const h = lastHunterSeen;
-      if (h) {
-        const toH = { x: h.pos.x - x, z: h.pos.z - z };
+      if (deathHunter) {
+        const toH = { x: deathHunter.x - x, z: deathHunter.z - z };
         const ty = vmath.yawOf(toH);
         const dist = Math.hypot(toH.x, toH.z);
         const tp = Math.atan2(deathHeadY - eye, Math.max(0.3, dist));
-        const k = 1 - Math.pow(1 - Math.min(1, t / 0.22), 3);
+        const k = 1 - Math.pow(1 - Math.min(1, t / 0.25), 3);
         const over = Math.sin(Math.min(1, t / 0.5) * Math.PI) * 0.06;
         yaw = deathFrom.yaw + vmath.wrapAngle(ty - deathFrom.yaw) * k + over;
         pitch = deathFrom.pitch + (tp - deathFrom.pitch) * k;
         roll = 0.22 * k + Math.sin(t * 9) * 0.02 * (1 - k);
-        py = eye - 0.35 * smoothstep(0.1, 1.2, t);
+        py = eye - 0.12 * smoothstep(0.05, 0.4, t);
       }
       void wallDt;
     }
@@ -405,11 +410,17 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     for (const e of frameEvents) {
       if (e.type === 'player-death' && deathAt < 0) {
         deathAt = dnow;
-        // look at what is actually there (the hunter may be hunched): top of its bounds, minus a head
-        const c0 = st.creatures[0];
-        if (c0) { const b = new THREE.Box3().setFromObject(c0.object); if (Number.isFinite(b.max.y)) deathHeadY = Math.min(2.3, Math.max(0.9, b.max.y - 0.2)); }
+        // stage it from wherever the hunter really is: at arm's length, facing us, reared up
+        {
+          const h = world.hunters[0], p = world.player;
+          if (h) {
+            const dx = h.pos.x - p.pos.x, dz = h.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
+            const r = Math.min(Math.max(d, 0.85), 1.05);
+            deathHunter = { x: p.pos.x + (dx / d) * r, z: p.pos.z + (dz / d) * r, facing: vmath.yawOf({ x: -dx, z: -dz }) };
+          } else deathHunter = null;
+        }
         deathFrom = { yaw: world.player.yaw, pitch: world.player.pitch };
-        deathFlashAt = dnow + 300;
+        deathFlashAt = dnow + 260;
       } else if (e.type === 'shot') {
         impactShot = e.shot;
         pendingSmoke++;
@@ -423,7 +434,6 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
         if (s.material === 'water' || (s.kind === 'hunter-step' && s.roomId === 'flooded_hall')) st.water.drop(s.pos.x, s.pos.z, 0.22, s.kind === 'hunter-step' ? -1.4 : -0.7);
       }
     }
-    if (world.hunters[0]) lastHunterSeen = world.hunters[0];
 
     // ---- camera + viewmodel
     camera.fov = settings.fov;
@@ -459,7 +469,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     if (newShot) { lastShotSeen = w.shotsFired; gov.note(fxTime); }
     for (; pendingSmoke > 0; pendingSmoke--) st.fx.muzzleSmoke(muzzle, camDir, reduced);
     const shotAge = w.lastShotTime >= 0 ? Math.max(0, simT - w.lastShotTime) : 1e9;
-    let fs = flashCurve(shotAge, reduced);
+    // after death the sim is frozen (possibly mid-flash): the renderer owns the light from here on
+    let fs = deathAt >= 0 ? { core: 0, ember: 0 } : flashCurve(shotAge, reduced);
     // death: one last involuntary flash, if it would not exceed 3 flashes/s
     let deathFlash = false;
     if (deathAt >= 0 && !deathFlashUsed && dnow >= deathFlashAt) {
@@ -467,11 +478,13 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       else if (dnow - deathFlashAt > 500) deathFlashUsed = true;
     }
     if (deathFlashUsed && deathFlashAt > 0) {
-      const ds = flashCurve((dnow - deathFlashAt) / 1000, reduced);
-      if (ds.core + ds.ember > fs.core + fs.ember) fs = ds;
+      // the last frame: full on, held for ~3 frames (reduced: its gentle attack first), then a hard cut
+      const t = (dnow - deathFlashAt) / 1000;
+      fs = reduced ? { core: 0.3 * smoothstep(0, 0.05, t), ember: 0 } : { core: 1, ember: 0 };
     }
     dbgCore = fs.core; dbgEmber = fs.ember;
-    const sceneCut = deathAt >= 0 ? (dnow - deathAt > 620 ? 0 : 1) : 1;
+    const cutAt = deathFlashUsed && deathFlashAt > 0 ? deathFlashAt + (reduced ? 105 : 55) : deathAt + 760;
+    const sceneCut = deathAt >= 0 ? (dnow > cutAt ? 0 : 1) : 1;
     const energy = fs.core + fs.ember;
     const lightOn = energy > 1e-4 && sceneCut > 0;
     const coreCol = reduced ? REDUCED_CORE : CORE_COLOR, emberCol = reduced ? REDUCED_EMBER : EMBER_COLOR;
@@ -551,7 +564,36 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       });
     }
     world.hunters.forEach((h, i) => { const c = st.creatures[i]; if (c) c.object.visible = deathAt >= 0 || (h.roomId ? vis.has(h.roomId) : true); });
-    world.hunters.forEach((h, i) => { try { st.creatures[i]!.update(h, alpha, fxDt, events, camera.position); } catch (e) { console.warn('[render] creature update', e); } });
+    world.hunters.forEach((h, i) => {
+      // during the death the creature is posed by a proxy (the world stays untouched)
+      let hs: HunterState = h;
+      if (deathAt >= 0 && i === 0 && deathHunter) {
+        const pos = { x: deathHunter.x, z: deathHunter.z };
+        hs = { ...h, pos, prevPos: pos, facing: deathHunter.facing, prevFacing: deathHunter.facing, vel: { x: 0, z: 0 }, mode: 'attack', modeTime: 0.2 } as HunterState;
+        (hs as HunterState & { posture?: string }).posture = 'windup';
+      }
+      try { st.creatures[i]!.update(hs, alpha, fxDt, events, camera.position); } catch (e) { console.warn('[render] creature update', e); }
+    });
+
+    // ---- eyeshine: only on lit frames, dish facing us, in line of sight, beyond where the real dish reads
+    st.shine.visible = false;
+    {
+      const c = st.creatures[0], h = world.hunters[0];
+      const head = c?.object.getObjectByName('head');
+      if (c && h && head && lightOn && deathAt < 0 && c.object.visible) {
+        const dish = head.localToWorld(tmpShine.set(0, 0.095, -0.29));
+        const fwd = tmpShine2.set(0, 0, -1).transformDirection(head.matrixWorld);
+        const to = tmpShine3.copy(camera.position).sub(dish);
+        const d = to.length(); to.divideScalar(d || 1);
+        const facing = fwd.dot(to);
+        if (d > 8 && d < 40 && facing > 0.5 && levelData.collision.lineOfSight({ x: camera.position.x, z: camera.position.z }, { x: dish.x, z: dish.z })) {
+          const k = Math.min(1, energy) * smoothstep(0.5, 0.85, facing) * smoothstep(8, 14, d) * (1 - smoothstep(34, 40, d)) * (reduced ? 0.6 : 1);
+          (st.shine.material as THREE.SpriteMaterial).color.setRGB(0.5 * k, 0.58 * k, 0.66 * k);
+          st.shine.position.copy(dish);
+          st.shine.visible = k > 0.01;
+        }
+      }
+    }
 
     // ---- particles, water, breath
     st.fx.setMoteDensity(air.motes);
@@ -686,8 +728,12 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   const reflPlane = new THREE.Plane();
   const clipPlane = new THREE.Vector4();
   const qv = new THREE.Vector4();
+  const blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blackTex.needsUpdate = true;
   function renderReflection(st: Stage, selfLitOnly: boolean): boolean {
     const rt = st.reflRT!;
+    // reflective materials that are not floors (the machine-hall catwalk grate) are drawn into this
+    // target: they must not sample it while it is bound (WebGL feedback loop)
+    reflUniforms.uReflMap.value = blackTex;
     // mirror the camera in y = 0 (three's Reflector maths, oblique near plane on the floor)
     const normal = new THREE.Vector3(0, 1, 0);
     const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);

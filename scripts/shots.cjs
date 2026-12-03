@@ -176,21 +176,16 @@ const LOCATIONS = [
         console.log(`  mean luma: normal flash ${a ? a.mean.toFixed(1) : '?'}; reduced +0 ${r[0].mean.toFixed(1)}, +2 ${r[1].mean.toFixed(1)}, +4 ${r[2].mean.toFixed(1)}`);
       }
       if (!only || only === 'death') {
-        // the brain may not strike on cue: inject the death event into the renderer directly
-        console.log('death');
-        await place(page, { x: 13, z: 27.5, yaw: -Math.PI / 2 + 0.6, pitch: 0 });
-        await page.evaluate(() => {
-          const m = window.__muzzle;
-          m.step(300);
-          m.teleportHunter(14.0, 27.1);
-          const h = m.world.hunters[0]; h.facing = h.prevFacing = Math.PI / 2;
-          m.step(1);
-          m.game.renderer.render(m.world, 1, [{ type: 'player-death', tick: m.world.tick, by: h.id }]);
-        });
-        // the death clock advances at most 1/30 s per rendered frame: step it frame by frame and
-        // freeze it at the moments we want (screenshots render extra frames)
-        const until = async (pred, label) => {
-          // check after every rendered frame, inside the page, and freeze the clock on the frame we want
+        // live kills from different relative positions: the sim's hunter strikes, nothing is injected
+        const cases = [
+          { name: 'front', p: [20, 27.5, -Math.PI / 2], h: [20.7, 27.5] },
+          { name: 'behind', p: [20, 27.5, -Math.PI / 2], h: [19.0, 27.6] },
+          { name: 'beside', p: [20, 27.6, -Math.PI / 2], h: [20.05, 26.9] },
+          { name: 'doorway', p: [17, 26.95, -Math.PI / 2 + 0.4], h: [17.0, 26.2] },
+          { name: 'reload-just-fired', p: [20, 27.5, -Math.PI / 2], h: [21.0, 27.4], fire: true },
+        ];
+        const until = async (src, label) => {
+          // check after every rendered frame, inside the page, and freeze the death clock there
           await page.evaluate((src) => new Promise((resolve) => {
             const p = new Function('d', 'return ' + src);
             const R = window.__muzzleRender;
@@ -198,16 +193,50 @@ const LOCATIONS = [
             let n = 0;
             const f = () => { if (p(R.death) || ++n > 400) { R.freezeDeath = true; resolve(); } else requestAnimationFrame(f); };
             requestAnimationFrame(f);
-          }), pred);
-          console.log('   ', JSON.stringify(await page.evaluate(() => window.__muzzleRender.death)));
+          }), src);
+          // the UI's death screen fades in on wall time and SwiftShader is slow: hide it for the capture
+          await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
           await page.screenshot({ path: path.join(OUT, `${prefix}death-${label}.png`) });
+          await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.visibility = ''; });
           console.log(`  ${prefix}death-${label}.png`);
         };
-        await until('d.dnow - d.deathAt >= 150', '150ms-wrench');
-        await until('d.deathFlashUsed && d.core > 0.5', 'flash');
-        await until('d.dnow - d.deathAt >= 700', '700ms-cut');
-        await until('d.dnow - d.deathAt >= 1600', '1600ms');
-        await page.evaluate(() => { window.__muzzleRender.freezeDeath = false; });
+        for (const c of cases) {
+          await page.evaluate(() => { const m = window.__muzzle; if (m.getState().phase !== 'playing') { m.game.restart(); m.stepPaused = true; } window.__muzzleRender.freezeDeath = false; });
+          await frames(page, 2);
+          const dead = await page.evaluate((c) => {
+            const m = window.__muzzle;
+            m.teleportHunter(68.5, 36); m.teleport(c.p[0], c.p[1], c.p[2]); m.look(c.p[2], 0); m.step(240);
+            // a shot wakes it (all but the last case then wait so no flash is in flight at death)
+            m.look(c.p[2], -1.3); m.pulse('fire'); m.step(1); m.look(c.p[2], 0); m.step(c.fire ? 0 : 39);
+            if (c.fire) { m.pulse('reload'); m.step(2); }
+            m.teleportHunter(c.h[0], c.h[1]);
+            for (let i = 0; i < 600 && m.getState().phase === 'playing'; i++) { m.step(1); if (i % 60 === 59) m.teleportHunter(c.h[0], c.h[1]); }
+            return m.getState().phase;
+          }, c);
+          console.log(`  ${c.name}: ${dead}`);
+          if (dead !== 'dead') continue;
+          await until('d.deathAt >= 0 && d.dnow - d.deathAt >= 130', `${c.name}-wrench`);
+          await until('d.deathFlashUsed && d.core > 0.25', `${c.name}-flash`);
+          await until('d.deathAt >= 0 && d.dnow - d.deathAt >= 1200', `${c.name}-after`);
+          await page.evaluate(() => { window.__muzzleRender.freezeDeath = false; });
+        }
+      }
+      if (!only || only === 'wayfinding') {
+        console.log('wayfinding');
+        await place(page, { x: 8.6, z: 24.8, yaw: -Math.PI / 2, pitch: 0.05 });
+        await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(280); m.pulse('fire'); m.step(1); });
+        await shot(page, 'way-lobby-plan.png');
+        await page.evaluate(() => window.__muzzle.step(20));
+        await shot(page, 'way-lobby-plan-20.png');
+        await place(page, { x: 27.5, z: 27.6, yaw: 0.0, pitch: 0.05 });
+        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
+        await shot(page, 'way-spine-plan.png');
+        await place(page, { x: 46.5, z: 27.6, yaw: -Math.PI / 2 - 0.35, pitch: 0.0 });
+        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
+        await shot(page, 'way-spine-junction.png');
+        await place(page, { x: 22, z: 10.5, yaw: -Math.PI / 2 - 0.6, pitch: 0.05 });
+        await page.evaluate(() => { const m = window.__muzzle; m.step(280); m.pulse('fire'); m.step(1); });
+        await shot(page, 'way-ncorr-relay-door.png');
       }
       const st = await page.evaluate(() => window.__muzzleRender);
       console.log(`last flash frame stats [${quality}]: ${JSON.stringify(st.flashStats)}`);

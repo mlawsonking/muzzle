@@ -28,7 +28,7 @@ export function createCreatureMaterial(quality: Quality): CreatureMaterial {
         vertexColors: true,
         roughness: 0.6,
         metalness: 0.0,
-        clearcoat: 1.0,
+        clearcoat: 0.4,
         clearcoatRoughness: 0.11,
         specularIntensity: 0.06,
       });
@@ -101,6 +101,10 @@ ${detailed ? `{
   vec3 vGrad = sign(fDet) * (dHx * R1 + dHy * R2) * 0.0016;
   normal = normalize(abs(fDet) * normal - vGrad);
 }` : ''}`)
+      // point-blank the flash would turn the pale-over-bone patches into a grey lump: compress the
+      // diffuse response so the skin stays near-black and only the wet highlights blow out
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directDiffuse /= 1.0 + 30.0 * dot(reflectedLight.directDiffuse, vec3(0.3333));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor *= mix(0.65, 1.25, cr_noise(vBind * 14.0));`)
       // three widens lobes by the screen-space normal variation (specular AA). On thin wet limbs lit
