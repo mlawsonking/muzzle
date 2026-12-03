@@ -63,6 +63,8 @@ export interface SettingsPanelOptions {
   onTestSound(): void;
   onStereoCheck(button: HTMLButtonElement): void;
   onForget?(): void;
+  /** "Replay hints": clear the taught-hint flags (muzzle.meta.v1) */
+  onReplayHints?(): void;
   storageOk: boolean;
 }
 
@@ -79,6 +81,21 @@ export function settingsPanel(initial: Settings, onChange: (s: Settings) => void
   lrBtn.addEventListener('click', () => opts.onStereoCheck(lrBtn));
 
   const forget = opts.context === 'title' && opts.onForget ? forgetControl(opts.onForget) : null;
+
+  let replay: HTMLElement | null = null;
+  if (opts.onReplayHints) {
+    const replayBtn = h('button', { class: 'small', type: 'button', text: 'Replay hints' });
+    const replayMsg = h('span', { class: 'hint', role: 'status', 'aria-live': 'polite' });
+    replayBtn.addEventListener('click', () => {
+      opts.onReplayHints?.();
+      replayMsg.textContent = opts.context === 'pause' ? 'The hints will be taught again.' : 'The hints will be taught again next night.';
+    });
+    replay = h('div', { class: 'field' },
+      h('span', { class: 'lbl', text: 'Hints' }),
+      h('div', { class: 'ctl' }, replayBtn),
+      h('p', { class: 'hint', text: 'Each hint is shown once. Replay them from the start.' }),
+      replayMsg);
+  }
 
   const root = h('div', { class: 'settings' },
     h('section', {},
@@ -100,7 +117,8 @@ export function settingsPanel(initial: Settings, onChange: (s: Settings) => void
       h('h3', { text: 'Controls' }),
       add(rangeField('Mouse sensitivity', 'mouseSensitivity', 0.05, (v) => `${v.toFixed(2)}×`, update)),
       add(toggleField('Invert Y', 'invertY', update)),
-      add(toggleField('Crouch toggles', 'crouchToggle', update, 'Off: hold C or Ctrl. On: press to crouch, press again to stand.'))),
+      add(toggleField('Crouch toggles', 'crouchToggle', update, 'Off: hold C or Ctrl. On: press to crouch, press again to stand.')),
+      replay),
     forget || !opts.storageOk ? h('section', { class: 'mem' },
       h('h3', { text: 'Memory' }),
       opts.storageOk ? null : h('p', { class: 'hint', text: 'This browser is not keeping data for this page: settings and what it learns last only until you close it.' }),

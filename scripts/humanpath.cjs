@@ -68,7 +68,7 @@ const KILL = () => {
     await waitView(page, 'brief');
     await page.keyboard.press('Enter');
     await waitScreen(page, 'playing');
-    check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000 }).then(() => true, () => false), 'Start acquired real pointer lock');
+    check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'Start acquired real pointer lock');
     await page.evaluate(() => { window.__muzzle.stepPaused = true; window.__muzzle.overlay(false, false); });
 
     // ---- movement: W moves forward (yaw 0 faces north, -Z at spawn), D strafes

@@ -57,6 +57,8 @@ function windowRmsDb(L, R, sr, a, b, win = 0.05) {
   for (let i = Math.floor(a * sr); i + n <= Math.floor(b * sr); i += n) out.push(db((energy(L, i, i + n) + energy(R, i, i + n)) / (2 * n)));
   return out;
 }
+/** scenes whose point is that (almost) nothing is heard */
+const MAY_BE_SILENT = new Set(['beacon-25m', 'beacon-door-closed']);
 const pct = (arr, p) => { const s = [...arr].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
 function corr(a, b) { const n = a.length, ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n; let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; } return sab / Math.sqrt(saa * sbb); }
 
@@ -164,10 +166,66 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
   for (const [name, r] of Object.entries(R)) {
     const pk = 20 * Math.log10(peakOf(r.Ld, r.Rd) + 1e-12);
     report.scenes[name] = { seconds: r.Ld.length / r.sampleRate, peakDbfs: +pk.toFixed(2), renderMs: r.ms, voicesEnd: r.voicesEnd, marks: r.marks, errors: r.errors.length };
-    check(pk < 0 && pk > -60, `${name}: peak below 0 dBFS (and not silent)`, +pk.toFixed(2));
+    if (MAY_BE_SILENT.has(name)) check(pk < 0, `${name}: peak below 0 dBFS`, +pk.toFixed(2));
+    else check(pk < 0 && pk > -60, `${name}: peak below 0 dBFS (and not silent)`, +pk.toFixed(2));
     check(!hasNaN(r.Ld, r.Rd), `${name}: no NaN/Inf samples`);
     check(r.errors.length === 0, `${name}: no engine exceptions`, r.errors.length);
   }
+  // ---------------------------------------------------------- wayfinding beacons (presentation only)
+  const probe = (r, k) => (r.probes.find((p) => p[0] === k) || [])[1];
+  const lvl = (r, a = 0.2, b) => { const i0 = Math.floor(a * sr), i1 = Math.floor((b ?? r.Ld.length / sr) * sr); const pkv = Math.max(maxAbs(r.Ld, i0, i1), maxAbs(r.Rd, i0, i1)); return 20 * Math.log10(pkv + 1e-12); };
+  const B = {};
+  for (const n of ['beacon-5m', 'beacon-12m', 'beacon-25m', 'beacon-door-open', 'beacon-door-closed']) if (R[n]) B[n] = { peakDb: +lvl(R[n]).toFixed(1), path: +(+probe(R[n], 'path')).toFixed(1) };
+  if (B['beacon-5m'] && B['beacon-12m'] && B['beacon-25m']) {
+    report.beacons = B;
+    console.log('   beacons', JSON.stringify(B));
+    check(B['beacon-5m'].peakDb > -50, 'beacon: clearly audible at 5 m (peak > -50 dBFS)', B['beacon-5m']);
+    check(B['beacon-12m'].peakDb > -75 && B['beacon-12m'].peakDb < B['beacon-5m'].peakDb - 5, 'beacon: faint at 12 m (audible, > 5 dB under 5 m)', B['beacon-12m']);
+    check(B['beacon-25m'].path > 22 && B['beacon-25m'].peakDb < -100, 'beacon: gone at ~25 m of path', B['beacon-25m']);
+    const n5 = probe(R['beacon-5m'], 'beacons');
+    check(n5 >= 2 && n5 <= 4, 'beacon: a slow tick (~1.4 s): 2..4 ticks in 4.3 s', n5);
+  }
+  if (B['beacon-door-open'] && B['beacon-door-closed']) {
+    check(B['beacon-door-open'].peakDb > -70 && B['beacon-door-closed'].peakDb < B['beacon-door-open'].peakDb - 10, 'beacon: comes through an open doorway, much quieter (or gone) through the closed door', { open: B['beacon-door-open'], closed: B['beacon-door-closed'] });
+    const hfo = (() => { const r = R['beacon-door-open']; const h = biquadHP(r.Ld, sr, 3000), hr = biquadHP(r.Rd, sr, 3000); return (energy(h, 0, r.Ld.length) + energy(hr, 0, r.Ld.length)) / (energy(r.Ld, 0, r.Ld.length) + energy(r.Rd, 0, r.Ld.length)); })();
+    report.beacons.doorOpenHfShare = +hfo.toFixed(4);
+  }
+  if (R['beacon-throw']) {
+    const r = R['beacon-throw'], a = probe(r, 'beaconsAtThrow'), b = probe(r, 'beaconsEnd');
+    check(a >= 2 && b === a, 'beacon: stops the moment its relay is thrown', { atThrow: a, end: b });
+  }
+  if (R['lift-chime']) {
+    const r = R['lift-chime'], m = Object.fromEntries(r.marks), a = probe(r, 'chimesAtCall'), b = probe(r, 'chimesEnd');
+    const before = lvl(r, 0.2, m.called), after = lvl(r, m.called + 1.6, r.Ld.length / sr);
+    check(a >= 2 && b === a, 'lift panel chimes while powered and stops once the lift is called', { atCall: a, end: b });
+    check(before > -55, 'lift chime audible in the lobby (peak > -55 dBFS)', +before.toFixed(1));
+    check(probe(r, 'voicesEnd') === 0, 'lift-chime: no voice left playing after the cues stop', probe(r, 'voicesEnd'));
+    report.liftChime = { peakDb: +before.toFixed(1), afterCallPeakDb: +after.toFixed(1), chimes: a };
+  }
+  if (R['test-sound']) {
+    const r = R['test-sound'], m = Object.fromEntries(r.marks);
+    const shot = lvl(r, m.shot, m.shot + 0.5), test = lvl(r, m.test, m.test + 0.5);
+    const rms = (a) => Math.max(...windowRmsDb(r.Ld, r.Rd, sr, a, a + 0.4, 0.1));
+    report.testSound = { shotPeakDb: +shot.toFixed(1), testPeakDb: +test.toFixed(1), shotRmsDb: +rms(m.shot).toFixed(1), testRmsDb: +rms(m.test).toFixed(1) };
+    check(Math.abs(shot - test) < 1.5 && Math.abs(rms(m.shot) - rms(m.test)) < 1.5, 'playTestSound = the real gunshot level (peak and 100 ms RMS within 1.5 dB)', report.testSound);
+  }
+  for (const end of ['death', 'win']) {
+    const r = R[`${end}-mid`]; if (!r) continue;
+    const m = Object.fromEntries(r.marks);
+    const ok0 = probe(r, 'reloadingAtEnd') === true && probe(r, 'sustainedAtEnd') >= 2;
+    check(ok0, `${end}-mid: the night ended mid-reload with the lift machinery and a relay hum running`, { reloading: probe(r, 'reloadingAtEnd'), sustained: probe(r, 'sustainedAtEnd') });
+    check(probe(r, 'sustainedAfter') === 0, `${end}-mid: no loop left running after the end`, probe(r, 'sustainedAfter'));
+    if (end === 'death') {
+      const gap = pct(windowRmsDb(r.Ld, r.Rd, sr, m.end + 0.2, m.end + 0.95, 0.05), 0.9);
+      const sting = lvl(r, m.end + 1.0, m.end + 3);
+      check(gap < -70 && sting > -40, 'death-mid: true silence (p90 of 50 ms RMS < -70 dBFS), then the sting', { silence: +gap.toFixed(1), sting: +sting.toFixed(1) });
+    } else {
+      // the world (cut) fades over 3 s while the sting (after the cut) swells; the lift loop and hum are gone (above)
+      check(lvl(r, m.end + 0.4, m.end + 3) > -40, 'win-mid: the win sting plays', +lvl(r, m.end + 0.4, m.end + 3).toFixed(1));
+    }
+    check(probe(r, 'sustainedRestart') === 0 && lvl(r, m.restart + 0.5) > -80, `${end}-mid: a new night starts clean (no stuck loops) and audible again`, { sustained: probe(r, 'sustainedRestart'), peak: +lvl(r, m.restart + 0.5).toFixed(1) });
+  }
+
   const tails = {};
   for (const room of ['anechoic', 'records', 'spine', 'flooded_hall', 'machine_hall']) {
     const r = R['gun-' + room]; if (!r) continue;
@@ -257,6 +315,8 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
       'gunshots-by-room.wav': cat(['gun-anechoic', 'gun-records', 'gun-spine', 'gun-flooded_hall', 'gun-machine_hall']),
       'footsteps.wav': cat(['footsteps']), 'click-circle.wav': cat(['click-circle']), 'door-closed-vs-open.wav': cat(['door-closed', 'door-open']),
       'anechoic.wav': cat(['anechoic']), 'charge.wav': cat(['charge']), 'reload.wav': cat(['reload']), 'world.wav': cat(['world']),
+      'beacons.wav': cat(['beacon-5m', 'beacon-12m', 'beacon-25m', 'beacon-door-open', 'beacon-door-closed', 'beacon-throw', 'lift-chime']),
+      'death-win-mid.wav': cat(['death-mid', 'win-mid']),
     };
     for (const [f, [L, Rr]] of Object.entries(outs)) if (L.length) writeWav(path.join(OUT, f), L, Rr, sr);
     const spec = (f, n, a, b, N) => { if (R[n]) spectrogram(path.join(OUT, f), R[n].Ld, R[n].Rd, sr, a, b, N); };

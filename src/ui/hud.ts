@@ -1,10 +1,12 @@
 /**
- * The near-empty HUD: an interact prompt (with a thin hold arc for relays), a transient objective line,
- * and the first-minute onboarding lines. No ammo counter, no crosshair, no map: the gun's tritium sights are the HUD.
+ * The near-empty HUD: an interact prompt (with a thin hold arc for relays), a transient objective line
+ * (a dim lift countdown that stays up for the whole wait), and the onboarding lines (src/ui/coach.ts).
+ * No ammo counter, no crosshair, no map: the gun's tritium sights are the HUD.
  * Everything is small, dim and slow-fading so it never works as a light source.
  */
-import { recordOnboarded, loadMeta } from '../game/meta';
+import { HINT_IDS, loadMeta, recordHintSeen, type HintId } from '../game/meta';
 import type { SimEvent, World } from '../sim';
+import { Coach, objectiveLine } from './coach';
 import { h } from './dom';
 
 const ARC_R = 7;
@@ -12,17 +14,7 @@ const ARC_LEN = 2 * Math.PI * ARC_R;
 
 interface Line { text: string; dur: number; start: number }
 
-/** Onboarding steps, taught in order as the player does things. */
-type Step = { text: string; done: (w: World, o: Onboarding) => boolean; minShow: number; maxShow?: number };
-interface Onboarding { look: number; startX: number; startZ: number; fired: boolean; hit: boolean; lastYaw: number; lastPitch: number }
-
-const STEPS: Step[] = [
-  { text: 'Move the mouse to look.', minShow: 2.5, done: (_w, o) => o.look > 1.2 },
-  { text: 'W A S D to move.   Shift runs. C crouches. Quiet is slow.', minShow: 3, done: (w, o) => Math.hypot(w.player.pos.x - o.startX, w.player.pos.z - o.startZ) > 2.5 },
-  { text: 'You are not alone down here. It hears you.', minShow: 5, maxShow: 5, done: () => true },
-  { text: 'Click to fire. The flash is the only light you have.', minShow: 3, done: (_w, o) => o.fired },
-  { text: 'Every shot tells it where you are. A hit only stops it for a moment.', minShow: 6, maxShow: 6, done: () => true },
-];
+const seenHints = (): HintId[] => { const m = loadMeta(); return HINT_IDS.filter((id) => m.hints[id]); };
 
 export class Hud {
   readonly el: HTMLElement;
@@ -36,13 +28,13 @@ export class Hud {
   private lastArc = -1;
   private objLines: Line[] = [];
   private objShown = '';
+  private objDim = false;
   private teachShown = '';
-  private teaching = false;
-  private stepIdx = 0;
-  private stepStart = 0;
-  private ob: Onboarding = { look: 0, startX: 0, startZ: 0, fired: false, hit: false, lastYaw: 0, lastPitch: 0 };
   private introShown = false;
+  /** sim time until which the lift countdown is drawn at full (not dim) strength */
+  private countdownLoudUntil = -1;
   private worldRef: World | null = null;
+  readonly coach: Coach;
 
   constructor() {
     const NS = 'http://www.w3.org/2000/svg';
@@ -62,6 +54,7 @@ export class Hud {
     this.objective = h('div', { class: 'objective', role: 'status', 'aria-live': 'polite' });
     this.teach = h('div', { class: 'teach', role: 'status', 'aria-live': 'polite' });
     this.el = h('div', { class: 'hud' }, this.objective, this.prompt, this.teach);
+    this.coach = new Coach(seenHints(), (id) => { recordHintSeen(id); });
   }
 
   /** a new night (world replaced) */
@@ -69,14 +62,23 @@ export class Hud {
     this.worldRef = world;
     this.objLines = [];
     this.introShown = false;
-    this.teaching = !loadMeta().onboarded;
-    this.stepIdx = 0;
-    this.stepStart = world.time;
-    const p = world.player;
-    this.ob = { look: 0, startX: p.pos.x, startZ: p.pos.z, fired: false, hit: false, lastYaw: p.yaw, lastPitch: p.pitch };
+    this.countdownLoudUntil = -1;
+    this.coach.resetSeen(seenHints());
+    this.coach.begin(world);
     this.setText(this.objective, '', 'objShown');
     this.setText(this.teach, '', 'teachShown');
     this.setPrompt('', -1);
+  }
+
+  /** "Replay hints" from the pause settings: teach again from the next line on */
+  replayHints(): void { this.coach.resetSeen([]); }
+
+  /** back from the pause screen: remind the player what they are doing */
+  resumed(world: World): void {
+    if (world !== this.worldRef || world.phase !== 'playing') return;
+    if (world.lift.phase === 'moving') { this.countdownLoudUntil = world.time + 3; return; }
+    this.objLines = [];
+    this.say(objectiveLine(world), 4);
   }
 
   /** queue an objective line; lines play one after another, the queue never grows past three */
@@ -96,24 +98,28 @@ export class Hud {
       if (e.type === 'relay' && e.state === 'thrown') {
         const done = world.relays.filter((r) => r.thrown).length;
         this.say(`Relay ${done} of ${total}`, 4);
-        if (done === total) this.say('Call the lift', 5);
+        if (done === total) this.say('Power is on. Call the lift', 6);
       } else if (e.type === 'lift' && e.phase === 'denied') {
         const left = total - world.relays.filter((r) => r.thrown).length;
         this.say(`No power. ${left} relay${left === 1 ? '' : 's'} left.`, 3.5);
+      } else if (e.type === 'lift' && e.phase === 'moving') {
+        this.objLines = [];
+        this.countdownLoudUntil = now + 5;
       } else if (e.type === 'lift' && e.phase === 'open') {
         this.objLines = [];
-        this.say('Board', 6);
-      } else if (e.type === 'shot') this.ob.fired = true;
-      else if (e.type === 'hunter-hit') this.ob.hit = true;
+        this.countdownLoudUntil = now + 6;
+      }
     }
     let objText = '';
-    if (world.lift.phase === 'moving') {
-      // countdown: visible at the call, at 30 and 20, then continuously for the last 10 s
+    let dim = false;
+    if (world.lift.phase === 'moving' || world.lift.phase === 'open') {
+      // once called, the countdown stays up (dim) for the whole wait; full strength at the call, at 30 and 20,
+      // for the last 10 s and briefly after a resume. Then "Board", which stays too.
       const eta = Math.max(0, Math.ceil(world.lift.eta));
-      const sinceCall = now - world.lift.calledAt;
-      if (sinceCall < 5 || (eta <= 30 && eta > 27) || (eta <= 20 && eta > 17) || eta <= 10) objText = `The lift is coming. ${eta}`;
-    }
-    if (!objText) {
+      objText = world.lift.phase === 'open' ? 'Board' : `The lift is coming. ${eta}`;
+      const loud = now < this.countdownLoudUntil || (world.lift.phase === 'moving' && ((eta <= 30 && eta > 27) || (eta <= 20 && eta > 17) || eta <= 10));
+      dim = !loud;
+    } else {
       let cur = this.objLines[0];
       if (cur && cur.start < 0) cur.start = now;
       // 1 s of darkness between lines so each one reads as new
@@ -121,28 +127,13 @@ export class Hud {
       objText = cur && now >= cur.start ? cur.text : '';
     }
     this.setText(this.objective, objText, 'objShown');
+    if (dim !== this.objDim) { this.objDim = dim; this.objective.classList.toggle('dim', dim); }
 
     // ---- onboarding
-    const p = world.player;
-    this.ob.look += Math.abs(angleDiff(p.yaw, this.ob.lastYaw)) + Math.abs(p.pitch - this.ob.lastPitch);
-    this.ob.lastYaw = p.yaw; this.ob.lastPitch = p.pitch;
-    let teachText = '';
-    if (this.teaching && now > 1.5) {
-      const step = STEPS[this.stepIdx];
-      if (step) {
-        const shown = now - Math.max(this.stepStart, 1.5);
-        const finished = shown >= step.minShow && step.done(world, this.ob);
-        if (finished || (step.maxShow !== undefined && shown >= step.maxShow)) {
-          this.stepIdx++;
-          this.stepStart = now + 1.2; // a breath between lines
-          if (this.stepIdx >= STEPS.length) { this.teaching = false; recordOnboarded(); }
-        } else teachText = step.text;
-        if (now < this.stepStart) teachText = '';
-      }
-    }
-    this.setText(this.teach, teachText, 'teachShown');
+    this.setText(this.teach, this.coach.update(world, events), 'teachShown');
 
     // ---- interact prompt
+    const p = world.player;
     const it = p.interact;
     let label = '';
     let arc = -1;
@@ -178,11 +169,4 @@ export class Hud {
       this.arc.setAttribute('stroke-dashoffset', String(ARC_LEN * (1 - Math.max(0, a))));
     }
   }
-}
-
-function angleDiff(a: number, b: number): number {
-  let d = a - b;
-  while (d > Math.PI) d -= 2 * Math.PI;
-  while (d < -Math.PI) d += 2 * Math.PI;
-  return d;
 }

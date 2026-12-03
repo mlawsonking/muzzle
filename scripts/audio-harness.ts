@@ -6,7 +6,7 @@
  */
 import { createMuzzleAudio, type AudioLayers, type MuzzleAudio } from '../src/audio/engine';
 import {
-  createWorld, makeInput, roomAt, step, teleportHunter, teleportPlayer,
+  createWorld, LEVEL_M1, makeInput, propagate, roomAt, step, teleportHunter, teleportPlayer, type LevelDef,
   type HunterBrain, type HunterMode, type Input, type SimEvent, type SoundEvent, type SoundKind, type World,
 } from '../src/sim';
 
@@ -16,9 +16,11 @@ const FPS = 60;
 const idleBrain = (): HunterBrain => ({ name: 'idle', step() {}, onSound() {}, onShotHit() {}, serialize: () => null, deserialize() {} });
 
 interface FrameOut { input?: Partial<Input>; events?: SimEvent[] }
-interface SceneCtx { world: World; audio: MuzzleAudio; t: number; k: number; mark(label: string): void; probe(key: string, v: unknown): void }
+interface SceneCtx { world: World; audio: MuzzleAudio; t: number; k: number; mark(label: string): void; probe(key: string, v: unknown): void; restart(): void }
 interface Scene {
   dur: number;
+  /** build the World from this level instead of M1 */
+  level?: LevelDef;
   layers: Partial<AudioLayers>;
   settings?: { dynamicRange?: 'full' | 'night' };
   setup(world: World): void;
@@ -60,7 +62,25 @@ function openDoor(world: World, id: string, open = true): void {
 const at = (t: number, c: SceneCtx): boolean => c.k === Math.round(t * FPS);
 const every = (period: number, c: SceneCtx, from = 0, to = Infinity): boolean => c.t >= from && c.t < to && c.k % Math.max(1, Math.round(period * FPS)) === 0;
 const stepLoud = (speed: number, mat: string): number => 60 + 10 * Math.log10(Math.max(0.3, speed) / 1.5) + (mat === 'water' ? 10 : mat === 'grate' ? 5 : 0);
-const CLEAN: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false };
+const CLEAN: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false, beacons: false };
+/** only the wayfinding beacons */
+const BEACONS_ONLY: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false, beacons: true };
+const RELAY_EAST = { x: 69.55, z: 14.5 };
+/** path length from relay_east's beacon to the listener (what propagate() makes of it) */
+function beaconPath(w: World, relay = RELAY_EAST): number {
+  const ev: SoundEvent = { id: -1, kind: 'relay-clunk', pos: { x: relay.x - 0.15, y: 1.4, z: relay.z }, loudness: 50, time: w.time, source: 'world', sourceId: 'probe', roomId: roomAt(w.level, relay)?.id ?? null };
+  const p = w.player;
+  return propagate(w, ev, { x: p.pos.x, y: p.eyeHeight, z: p.pos.z }).pathLength;
+}
+function beaconScene(x: number, z: number): Scene {
+  return {
+    dur: 4.5, layers: BEACONS_ONLY,
+    setup(w) { place(w, x, z, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { if (at(0.1, c)) c.probe('path', beaconPath(c.world)); if (at(4.4, c)) c.probe('beacons', c.audio.getDebugInfo().beacons); },
+  };
+}
+/** M1 with relay C moved 3 m inside the flooded hall's door from the pump control room (a door between relay and listener) */
+const DOOR_LEVEL: LevelDef = { ...LEVEL_M1, relays: LEVEL_M1.relays.map((r) => (r.id === 'relay_south' ? { ...r, pos: { x: 50, z: 43 }, facingYaw: 0 } : r)) };
 
 // ------------------------------------------------------------------ scenes
 const GUN_ROOMS: Array<[string, number, number, number]> = [
@@ -82,6 +102,67 @@ function gunScene(room: string, x: number, z: number, yaw: number, night = false
 const SCENES: Record<string, () => Scene> = {
   ...Object.fromEntries(GUN_ROOMS.map(([r, x, z, y]) => [`gun-${r}`, () => gunScene(r, x, z, y)])),
   'gun-records-night': () => gunScene('records', 15, 15, 0, true),
+
+  /** an unthrown relay's beacon heard at 5 m, 12 m (line of sight, Machine Hall) and ~25 m of path (Spine, round the doorway) */
+  'beacon-5m': () => beaconScene(64.55, 14.5),
+  'beacon-12m': () => beaconScene(57.55, 14.5),
+  'beacon-25m': () => beaconScene(48, 27.5),
+  /** the same relay heard through a doorway with its door open / closed (relay C moved behind the pump-control door) */
+  ...Object.fromEntries((['open', 'closed'] as const).map((state) => [`beacon-door-${state}`, (): Scene => ({
+    dur: 4.5, layers: BEACONS_ONLY, level: DOOR_LEVEL,
+    setup(w) { place(w, 50, 37.5, Math.PI); teleportHunter(w, 1.5, 27.5); openDoor(w, 'd_pump_flood', state === 'open'); },
+    frame(c) { if (at(0.1, c)) c.probe('path', beaconPath(c.world, { x: 50, z: 43.15 })); },
+  })])),
+  /** the beacon stops the moment the relay is thrown (the hum takes over) */
+  'beacon-throw': () => ({
+    dur: 6, layers: BEACONS_ONLY,
+    setup(w) { place(w, 64.55, 14.5, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      const w = c.world;
+      if (at(3.0, c)) { const r = w.relays.find((x) => x.id === 'relay_east')!; r.thrown = true; r.thrownAt = w.time; c.mark('thrown'); c.probe('beaconsAtThrow', c.audio.getDebugInfo().beacons); }
+      if (at(5.9, c)) c.probe('beaconsEnd', c.audio.getDebugInfo().beacons);
+    },
+  }),
+  /** all relays thrown: the lift panel chimes until the lift is called, then stops; no voice is left behind */
+  'lift-chime': () => ({
+    dur: 10, layers: BEACONS_ONLY,
+    setup(w) { for (const r of w.relays) { r.thrown = true; r.thrownAt = -10; } w.lift.phase = 'ready'; place(w, 6.5, 27.5, Math.PI / 2); teleportHunter(w, 68.5, 36); },
+    frame(c) {
+      const w = c.world;
+      if (at(6.0, c)) { w.lift.phase = 'moving'; w.lift.eta = 45; w.lift.calledAt = w.time; c.mark('called'); c.probe('chimesAtCall', c.audio.getDebugInfo().beacons); }
+      if (at(9.9, c)) { const d = c.audio.getDebugInfo(); c.probe('chimesEnd', d.beacons); c.probe('voicesEnd', d.voices + d.headVoices); }
+    },
+  }),
+  /** playTestSound (the gate's volume check) against a real shot in the same room */
+  'test-sound': () => ({
+    dur: 4, layers: CLEAN,
+    setup(w) { place(w, 15, 15, 0); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      if (at(0.3, c)) { c.mark('shot'); return { input: { fire: true } }; }
+      if (at(2.3, c)) { c.mark('test'); c.audio.playTestSound?.(); }
+    },
+  }),
+  /** death while reloading, with the lift machinery running and a relay humming; then a restart (a new night) */
+  ...Object.fromEntries((['death', 'win'] as const).map((end) => [`${end}-mid`, (): Scene => ({
+    dur: 11, layers: { ambience: false, score: false, presence: false, body: true, beacons: false },
+    setup(w) {
+      place(w, 6.5, 27.5, Math.PI / 2); teleportHunter(w, 68.5, 36);
+      const r = w.relays[0]!; r.thrown = true; r.thrownAt = -10;
+      w.lift.phase = 'moving'; w.lift.eta = 20; w.lift.calledAt = 0;
+    },
+    frame(c) {
+      const w = c.world;
+      if (at(0.4, c)) { w.player.weapon.mag = 3; return { input: { reload: true } }; }
+      if (at(1.2, c)) {
+        c.mark('end'); c.probe('reloadingAtEnd', w.player.weapon.reloading); c.probe('sustainedAtEnd', c.audio.getDebugInfo().sustained);
+        w.phase = end === 'death' ? 'dead' : 'won';
+        return { events: end === 'death' ? [{ type: 'player-death', tick: w.tick, by: 'auditor' }] : [{ type: 'win', tick: w.tick, time: w.time }] };
+      }
+      if (at(4.5, c)) c.probe('sustainedAfter', c.audio.getDebugInfo().sustained);
+      if (at(7.0, c)) { c.restart(); place(c.world, 6.5, 27.5, Math.PI / 2); teleportHunter(c.world, 68.5, 36); c.mark('restart'); }
+      if (at(10.9, c)) c.probe('sustainedRestart', c.audio.getDebugInfo().sustained);
+    },
+  })])),
 
   /** footsteps on each material, walk / run / crouch, then one shot (loudness ratio) */
   footsteps: () => {
@@ -246,18 +327,23 @@ async function render(name: string): Promise<RenderResult> {
   const frames = Math.round(scene.dur * FPS);
   const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(scene.dur * SR), sampleRate: SR });
   const audio = createMuzzleAudio({ context: ctx, seed: 1234, layers: scene.layers, exposeDebug: false });
-  const world = createWorld({ seed: 7, brain: idleBrain });
+  const world = createWorld({ seed: 7, brain: idleBrain, ...(scene.level ? { level: scene.level } : {}) });
   scene.setup(world);
   audio.setSettings({ masterVolume: 0.8, mouseSensitivity: 1, reducedFlash: false, fov: 75, ...(scene.settings ?? {}) } as never);
   audio.prepare(world);
   const marks: Array<[string, number]> = [], probes: Array<[string, unknown]> = [], debug: unknown[] = [], errors: string[] = [];
-  const sctx: SceneCtx = { world, audio, t: 0, k: 0, mark: (l) => marks.push([l, sctx.t]), probe: (k, v) => probes.push([k, v]) };
+  const sctx: SceneCtx = {
+    world, audio, t: 0, k: 0, mark: (l) => marks.push([l, sctx.t]), probe: (k, v) => probes.push([k, v]),
+    // a new night (Try again): the engine sees a new World, like the game's restart
+    restart: () => { sctx.world = createWorld({ seed: 8, brain: idleBrain, ...(scene.level ? { level: scene.level } : {}) }); },
+  };
   // chained: each frame schedules the next suspend before resuming (more robust than hundreds of suspends up front)
   const frame = (k: number): void => {
     void ctx.suspend(k / FPS).then(() => {
       try {
         sctx.k = k; sctx.t = k / FPS;
         const out = scene.frame(sctx) ?? {};
+        const world = sctx.world;
         // the scene scripts the hunter: keep the sim from integrating/stepping it on its own
         const h = world.hunters[0]!;
         const keep = { pos: { ...h.pos }, prevPos: { ...h.prevPos }, vel: { ...h.vel }, facing: h.facing, roomId: h.roomId, mode: h.mode };

@@ -652,6 +652,41 @@ const relayHumLoop: Recipe = (sr, r) => {
   return normalize(x, 0.9);
 };
 
+/**
+ * Wayfinding beacon of an unthrown relay: a slow electrical arc. A dry snap, a short 100 Hz-gated buzz (the arc),
+ * and two or three crackles after it. Mid-band (300 Hz..5 kHz) so it survives the occlusion low-pass as a dull tick.
+ */
+const relayBeacon: Recipe = (sr, r) => {
+  const x = alloc(sr, 0.42);
+  mixAt(x, tick(sr, r, 0.012, 0.0015, 1800), sr, 0, 0.7);
+  const len = r.range(0.07, 0.1);
+  const arc = whiteNoise(r, Math.ceil(len * sr));
+  filt(arc, sr, 'bandpass', r.range(2300, 2900), 1.1);
+  const ph = r.next();
+  for (let i = 0; i < arc.length; i++) {
+    const t = i / sr;
+    arc[i] = arc[i]! * Math.abs(Math.sin(TAU * (100 * t + ph))) ** 6 * Math.min(1, t / 0.004) * Math.exp(-t / (len * 0.6));
+  }
+  mixAt(x, arc, sr, 0.004, 1.0);
+  addTone(x, sr, 0.004, len, (t) => 100 + 2 * t, (t) => 0.22 * Math.min(1, t / 0.005) * Math.exp(-t / (len * 0.5)));
+  addTone(x, sr, 0.004, len, () => 200, (t) => 0.12 * Math.exp(-t / (len * 0.4)));
+  let t = len + r.range(0.03, 0.06);
+  for (let k = 0; k < r.int(2, 3); k++) { mixAt(x, tick(sr, r, 0.006, 0.0008, 2500), sr, t, r.range(0.15, 0.3)); t += r.range(0.025, 0.07); }
+  hp1(x, 180, sr);
+  return trimTail(fades(normalize(x, 0.9), sr), sr);
+};
+
+/** the powered lift panel: a soft, slightly sour two-tone tick (quieter and duller than the call chime) */
+const liftChime: Recipe = (sr, r) => {
+  const x = alloc(sr, 1.6);
+  const sour = r.range(0.988, 0.996);
+  clack(x, sr, r, 0, 3100, 0.12, 0.003, [1, 1.6]);
+  bell(x, sr, 0.004, 1046 * sour, 0.55, 0.22);
+  bell(x, sr, 0.004, 1568 * sour, 0.18, 0.12);
+  lp1(x, 3800, sr);
+  return trimTail(fades(normalize(x, 0.8), sr), sr);
+};
+
 const panelDenied: Recipe = (sr, r) => {
   const x = alloc(sr, 0.5);
   const f0 = r.range(172, 188), len = r.range(0.11, 0.13);
@@ -854,6 +889,8 @@ const R: Record<string, RecipeDef> = {
   'relay-clunk': { variants: 3, make: relayClunk },
   'relay-hum': { variants: 1, make: relayHumLoop, loop: true },
   'panel-denied': { variants: 2, make: panelDenied },
+  'relay-beacon': { variants: 4, make: relayBeacon },
+  'lift-chime': { variants: 2, make: liftChime },
   'lift-call': { variants: 2, make: liftCall },
   'lift-loop': { variants: 1, make: liftLoop, loop: true },
   'lift-accent': { variants: 5, make: liftAccent },
@@ -885,5 +922,6 @@ export const TRIM_DB: Readonly<Record<string, number>> = {
   'heart-lub': 0, 'heart-dub': -4,
   'hunter-breath': -2, 'hunter-joint': -4, 'hunter-skin': -6,
   'amb-drip': -2, 'amb-tick': -4, 'amb-groan': 0,
+  'relay-beacon': 4, 'lift-chime': -3,
 };
 

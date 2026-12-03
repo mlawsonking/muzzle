@@ -1,10 +1,10 @@
 {
- "generated": "2026-12-03T08:43:21.063Z",
+ "generated": "2026-12-03T11:16:40.202Z",
  "scenes": {
   "gun-anechoic": {
    "seconds": 3.6,
    "peakDbfs": -2.34,
-   "renderMs": 3643,
+   "renderMs": 3408,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -22,7 +22,7 @@
   "gun-records": {
    "seconds": 3.6,
    "peakDbfs": -2.29,
-   "renderMs": 3564,
+   "renderMs": 3348,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -40,7 +40,7 @@
   "gun-spine": {
    "seconds": 3.6,
    "peakDbfs": -2.3,
-   "renderMs": 3453,
+   "renderMs": 3328,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -58,7 +58,7 @@
   "gun-flooded_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.39,
-   "renderMs": 4048,
+   "renderMs": 3464,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -76,7 +76,7 @@
   "gun-machine_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.44,
-   "renderMs": 3565,
+   "renderMs": 3368,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -94,7 +94,7 @@
   "gun-records-night": {
    "seconds": 3.6,
    "peakDbfs": -7.96,
-   "renderMs": 3737,
+   "renderMs": 3009,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -108,14 +108,171 @@
    ],
    "errors": 0
   },
-  "footsteps": {
-   "seconds": 18.5,
-   "peakDbfs": -2.32,
-   "renderMs": 5919,
+  "beacon-5m": {
+   "seconds": 4.5,
+   "peakDbfs": -45.37,
+   "renderMs": 4017,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "beacon-12m": {
+   "seconds": 4.5,
+   "peakDbfs": -53.55,
+   "renderMs": 4075,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "beacon-25m": {
+   "seconds": 4.5,
+   "peakDbfs": -240,
+   "renderMs": 3836,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "beacon-door-open": {
+   "seconds": 4.5,
+   "peakDbfs": -45.37,
+   "renderMs": 3829,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "beacon-door-closed": {
+   "seconds": 4.5,
+   "peakDbfs": -240,
+   "renderMs": 4222,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "beacon-throw": {
+   "seconds": 6,
+   "peakDbfs": -33.87,
+   "renderMs": 4076,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [
+    [
+     "thrown",
+     3
+    ]
+   ],
+   "errors": 0
+  },
+  "lift-chime": {
+   "seconds": 10,
+   "peakDbfs": -33.8,
+   "renderMs": 7206,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "called",
+     6
+    ]
+   ],
+   "errors": 0
+  },
+  "test-sound": {
+   "seconds": 4,
+   "peakDbfs": -2.29,
+   "renderMs": 3798,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ],
+    [
+     "test",
+     2.3
+    ]
+   ],
+   "errors": 0
+  },
+  "death-mid": {
+   "seconds": 11,
+   "peakDbfs": -8.56,
+   "renderMs": 4667,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
-    "peak": 2
+    "peak": 1
+   },
+   "marks": [
+    [
+     "end",
+     1.2
+    ],
+    [
+     "restart",
+     7
+    ]
+   ],
+   "errors": 0
+  },
+  "win-mid": {
+   "seconds": 11,
+   "peakDbfs": -13.54,
+   "renderMs": 4719,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 1
+   },
+   "marks": [
+    [
+     "end",
+     1.2
+    ],
+    [
+     "restart",
+     7
+    ]
+   ],
+   "errors": 0
+  },
+  "footsteps": {
+   "seconds": 18.5,
+   "peakDbfs": -2.45,
+   "renderMs": 6748,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 3
    },
    "marks": [
     [
@@ -140,13 +297,13 @@
     ]
    ],
    "errors": 0,
-   "gunToStepPeakDb": 35.8,
-   "gunToStepRmsDb": 40.8
+   "gunToStepPeakDb": 35.6,
+   "gunToStepRmsDb": 40
   },
   "click-circle": {
    "seconds": 13,
    "peakDbfs": -29.81,
-   "renderMs": 4941,
+   "renderMs": 6650,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -285,7 +442,7 @@
   "door-closed": {
    "seconds": 8,
    "peakDbfs": -46.15,
-   "renderMs": 4336,
+   "renderMs": 4375,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -298,7 +455,7 @@
   "door-open": {
    "seconds": 8,
    "peakDbfs": -32.79,
-   "renderMs": 4464,
+   "renderMs": 4460,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -310,8 +467,8 @@
   },
   "anechoic": {
    "seconds": 18,
-   "peakDbfs": -31.9,
-   "renderMs": 4454,
+   "peakDbfs": -30.95,
+   "renderMs": 4898,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -340,7 +497,7 @@
   "anechoic-nobody": {
    "seconds": 18,
    "peakDbfs": -43.96,
-   "renderMs": 4154,
+   "renderMs": 3996,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -361,7 +518,7 @@
   "charge": {
    "seconds": 15,
    "peakDbfs": -8.56,
-   "renderMs": 4728,
+   "renderMs": 6097,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -391,15 +548,15 @@
    ],
    "errors": 0,
    "levels": {
-    "stalkFloorDb": -53.3,
-    "chargeFloorDb": -62.2,
+    "stalkFloorDb": -53.9,
+    "chargeFloorDb": -61.3,
     "deathCutP90": -200
    }
   },
   "reload": {
    "seconds": 9,
-   "peakDbfs": -2.14,
-   "renderMs": 3906,
+   "peakDbfs": -2.23,
+   "renderMs": 5373,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -420,7 +577,7 @@
   "world": {
    "seconds": 14,
    "peakDbfs": -4.46,
-   "renderMs": 5399,
+   "renderMs": 6418,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -522,8 +679,148 @@
   },
   {
    "ok": true,
+   "msg": "beacon-5m: peak below 0 dBFS (and not silent)",
+   "value": -45.37
+  },
+  {
+   "ok": true,
+   "msg": "beacon-5m: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-5m: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon-12m: peak below 0 dBFS (and not silent)",
+   "value": -53.55
+  },
+  {
+   "ok": true,
+   "msg": "beacon-12m: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-12m: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon-25m: peak below 0 dBFS",
+   "value": -240
+  },
+  {
+   "ok": true,
+   "msg": "beacon-25m: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-25m: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-open: peak below 0 dBFS (and not silent)",
+   "value": -45.37
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-open: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-open: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-closed: peak below 0 dBFS",
+   "value": -240
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-closed: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-door-closed: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon-throw: peak below 0 dBFS (and not silent)",
+   "value": -33.87
+  },
+  {
+   "ok": true,
+   "msg": "beacon-throw: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "beacon-throw: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "lift-chime: peak below 0 dBFS (and not silent)",
+   "value": -33.8
+  },
+  {
+   "ok": true,
+   "msg": "lift-chime: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "lift-chime: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "test-sound: peak below 0 dBFS (and not silent)",
+   "value": -2.29
+  },
+  {
+   "ok": true,
+   "msg": "test-sound: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "test-sound: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: peak below 0 dBFS (and not silent)",
+   "value": -8.56
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: peak below 0 dBFS (and not silent)",
+   "value": -13.54
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
    "msg": "footsteps: peak below 0 dBFS (and not silent)",
-   "value": -2.32
+   "value": -2.45
   },
   {
    "ok": true,
@@ -579,7 +876,7 @@
   {
    "ok": true,
    "msg": "anechoic: peak below 0 dBFS (and not silent)",
-   "value": -31.9
+   "value": -30.95
   },
   {
    "ok": true,
@@ -621,7 +918,7 @@
   {
    "ok": true,
    "msg": "reload: peak below 0 dBFS (and not silent)",
-   "value": -2.14
+   "value": -2.23
   },
   {
    "ok": true,
@@ -645,6 +942,140 @@
    "ok": true,
    "msg": "world: no engine exceptions",
    "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "beacon: clearly audible at 5 m (peak > -50 dBFS)",
+   "value": {
+    "peakDb": -45.4,
+    "path": 4.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "beacon: faint at 12 m (audible, > 5 dB under 5 m)",
+   "value": {
+    "peakDb": -53.5,
+    "path": 11.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "beacon: gone at ~25 m of path",
+   "value": {
+    "peakDb": -240,
+    "path": 25.4
+   }
+  },
+  {
+   "ok": true,
+   "msg": "beacon: a slow tick (~1.4 s): 2..4 ticks in 4.3 s",
+   "value": 3
+  },
+  {
+   "ok": true,
+   "msg": "beacon: comes through an open doorway, much quieter (or gone) through the closed door",
+   "value": {
+    "open": {
+     "peakDb": -45.4,
+     "path": 5.7
+    },
+    "closed": {
+     "peakDb": -240,
+     "path": 5.7
+    }
+   }
+  },
+  {
+   "ok": true,
+   "msg": "beacon: stops the moment its relay is thrown",
+   "value": {
+    "atThrow": 2,
+    "end": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "lift panel chimes while powered and stops once the lift is called",
+   "value": {
+    "atCall": 3,
+    "end": 3
+   }
+  },
+  {
+   "ok": true,
+   "msg": "lift chime audible in the lobby (peak > -55 dBFS)",
+   "value": -33.8
+  },
+  {
+   "ok": true,
+   "msg": "lift-chime: no voice left playing after the cues stop",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "playTestSound = the real gunshot level (peak and 100 ms RMS within 1.5 dB)",
+   "value": {
+    "shotPeakDb": -2.3,
+    "testPeakDb": -2.4,
+    "shotRmsDb": -13,
+    "testRmsDb": -13.3
+   }
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: the night ended mid-reload with the lift machinery and a relay hum running",
+   "value": {
+    "reloading": true,
+    "sustained": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: no loop left running after the end",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: true silence (p90 of 50 ms RMS < -70 dBFS), then the sting",
+   "value": {
+    "silence": -200,
+    "sting": -8.6
+   }
+  },
+  {
+   "ok": true,
+   "msg": "death-mid: a new night starts clean (no stuck loops) and audible again",
+   "value": {
+    "sustained": 0,
+    "peak": -56.8
+   }
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: the night ended mid-reload with the lift machinery and a relay hum running",
+   "value": {
+    "reloading": true,
+    "sustained": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: no loop left running after the end",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: the win sting plays",
+   "value": -16.3
+  },
+  {
+   "ok": true,
+   "msg": "win-mid: a new night starts clean (no stuck loops) and audible again",
+   "value": {
+    "sustained": 0,
+    "peak": -56.8
+   }
   },
   {
    "ok": true,
@@ -753,12 +1184,12 @@
   {
    "ok": true,
    "msg": "own gunshot vs own walking footstep (concrete) peak ratio within 24..44 dB",
-   "value": 35.8
+   "value": 35.6
   },
   {
    "ok": true,
    "msg": "gunshot vs footstep short-term loudness (100 ms RMS) > 24 dB",
-   "value": 40.8
+   "value": 40
   },
   {
    "ok": true,
@@ -803,8 +1234,8 @@
    "ok": true,
    "msg": "charge: near-silence after the shriek: median 50 ms RMS < -58 dBFS and > 6 dB below the stalk",
    "value": {
-    "stalk": -53.3,
-    "charge": -62.2
+    "stalk": -53.9,
+    "charge": -61.3
    }
   },
   {
@@ -837,5 +1268,39 @@
    "msg": "no console errors/warnings in the harness page",
    "value": []
   }
- ]
+ ],
+ "beacons": {
+  "beacon-5m": {
+   "peakDb": -45.4,
+   "path": 4.9
+  },
+  "beacon-12m": {
+   "peakDb": -53.5,
+   "path": 11.9
+  },
+  "beacon-25m": {
+   "peakDb": -240,
+   "path": 25.4
+  },
+  "beacon-door-open": {
+   "peakDb": -45.4,
+   "path": 5.7
+  },
+  "beacon-door-closed": {
+   "peakDb": -240,
+   "path": 5.7
+  },
+  "doorOpenHfShare": 0.1869
+ },
+ "liftChime": {
+  "peakDb": -33.8,
+  "afterCallPeakDb": -37.2,
+  "chimes": 3
+ },
+ "testSound": {
+  "shotPeakDb": -2.3,
+  "testPeakDb": -2.4,
+  "shotRmsDb": -13,
+  "testRmsDb": -13.3
+ }
 }

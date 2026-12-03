@@ -7,13 +7,14 @@
  */
 import './shell.css';
 import type { CreateUI, Screen, UI, UINotice } from '../game/contracts';
-import { acknowledgeWarnings, loadMeta, warningsAcknowledged } from '../game/meta';
+import { acknowledgeWarnings, loadMeta, resetHints, warningsAcknowledged } from '../game/meta';
 import { storageAvailable } from '../game/persistence';
 import type { Settings } from '../game/settings';
 import * as sim from '../sim';
 import type { SimEvent, World } from '../sim';
+import { objectiveItems } from './coach';
 import { forgetControl, rangeField, settingsPanel, toggleField } from './controls';
-import { fmtTime, focusFirst, h, menuKeys } from './dom';
+import { fmtTime, focusables, focusFirst, h, menuKeys } from './dom';
 import { Hud } from './hud';
 import { playStereoCheck, playTestShot } from './sound-check';
 import { TitleTrace } from './title-trace';
@@ -152,7 +153,7 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   // ------------------------------------------------------------ settings (from title)
   const titlePanel = settingsPanel(settings, (s) => change(s), {
     context: 'title', onTestSound: testSound, onStereoCheck: (b) => stereoCheck(b), storageOk,
-    onForget: () => handlers.onForgetMemory?.(),
+    onForget: () => handlers.onForgetMemory?.(), onReplayHints: () => { resetHints(); },
   });
   mkView('settings', '', h('div', { class: 'page wide' },
     h('div', { class: 'head' }, h('h2', { text: 'Settings' }), menu(btn('Back', () => setView('title'), true))),
@@ -163,6 +164,7 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   mkView('brief', 'brief', h('div', { class: 'page' },
     h('p', { class: 'kicker', text: 'Station Halcyon  ·  Sublevel 3' }),
     h('p', { class: 'lead', text: 'The power is out down here. Throw the three relays, call the lift, and get in. The lift takes forty-five seconds to come, and it is loud.' }),
+    h('p', { class: 'hint', style: 'margin:-22px 0 30px', text: 'The relay panels still show a red light. A plan of the sublevel hangs on the wall of the Lift Lobby, where you start.' }),
     briefKeys.el,
     menu(btn('Descend', () => { briefedThisLoad = true; handlers.onStart(); }, true), btn('Back', () => setView('title'))),
     h('p', { class: 'hint', style: 'margin-top:18px', text: 'Your mouse will be captured. Esc gives it back and pauses.' })));
@@ -174,13 +176,26 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   const notice = h('div', { class: 'notice', role: 'alert', hidden: true }, noticeText, h('div', { class: 'row' }, newTab));
   const resumeBtn = btn('Resume', () => handlers.onResume(), true);
   const pauseKeys = controlsList(() => settings.crouchToggle);
+  const objList = h('ul', { class: 'objectives', 'aria-label': 'Objective' });
+  const fillObjectives = (world: World): void => {
+    objList.replaceChildren(...objectiveItems(world).map((it) => {
+      const li = h('li', { class: it.done ? 'done' : '', text: it.text });
+      if (it.done) li.setAttribute('aria-label', `${it.text}: done`);
+      return li;
+    }));
+  };
   const pauseMain = h('div', { class: 'page wide' }, h('div', { class: 'pause-grid' },
     h('div', {},
       h('p', { class: 'kicker', text: 'Paused' }),
       notice,
+      h('h3', { text: 'Objective' }),
+      objList,
       menu(resumeBtn, btn('Settings', () => setView('pause-settings')), btn('Restart night', () => handlers.onRestart()), btn('Quit to title', () => handlers.onQuit?.()))),
     h('div', {}, h('h3', { text: 'Controls' }), pauseKeys.el)));
-  const pausePanel = settingsPanel(settings, (s) => change(s), { context: 'pause', onTestSound: testSound, onStereoCheck: (b) => stereoCheck(b), storageOk });
+  const pausePanel = settingsPanel(settings, (s) => change(s), {
+    context: 'pause', onTestSound: testSound, onStereoCheck: (b) => stereoCheck(b), storageOk,
+    onReplayHints: () => { resetHints(); hud.replayHints(); },
+  });
   const pauseSettings = h('div', { class: 'page wide', hidden: true },
     h('div', { class: 'head' }, h('h2', { text: 'Settings' }), menu(btn('Back', () => setView('pause'), true))),
     pausePanel.el);
@@ -252,7 +267,12 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
       trace.start();
     } else trace.stop();
     hud.el.classList.toggle('on', screen === 'playing');
-    if (!active) return;
+    if (!active) {
+      // nothing focusable is on screen while playing: a stray Space/Enter must not press a hidden button
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && root.contains(a)) a.blur();
+      return;
+    }
     active.scrollTop = 0;
     if (slow) {
       // fade in after the kill/escape has played; keep it unfocusable until visible
@@ -266,9 +286,43 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
     }
   };
 
-  // Esc backs out of sub-views (and stops the automation-mode Esc from resuming the game)
+  /** the element that holds focus for the current view (pause and pause-settings share one dialog) */
+  const focusRoot = (): HTMLElement | null => {
+    if (!view) return null;
+    if (view === 'pause') return pauseMain;
+    if (view === 'pause-settings') return pauseSettings;
+    const el = views.get(view);
+    return el && !el.hasAttribute('inert') ? el : null;
+  };
+
   window.addEventListener('keydown', (e) => {
+    const fr = focusRoot();
+    // Tab never leaves the open dialog (they are all modal); focus that escaped (e.g. to <body>) is brought back
+    if (e.key === 'Tab' && fr) {
+      const list = focusables(fr);
+      if (!list.length) { e.preventDefault(); return; }
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (i < 0) { e.preventDefault(); (e.shiftKey ? list[list.length - 1]! : list[0]!).focus(); }
+      else if (!e.shiftKey && i === list.length - 1) { e.preventDefault(); list[0]!.focus(); }
+      else if (e.shiftKey && i === 0) { e.preventDefault(); list[list.length - 1]!.focus(); }
+      return;
+    }
+    // Enter on a form control (switch, slider, radio) or on nothing submits the dialog, like a form: on the gate
+    // the first control has focus for reading order, and Enter must still continue
+    if (e.key === 'Enter' && fr && (view === 'gate' || view === 'brief') && !e.repeat) {
+      const a = document.activeElement;
+      const onControl = !(a instanceof HTMLElement) || a === document.body || !fr.contains(a) || (a.tagName === 'INPUT' && ['checkbox', 'range', 'radio'].includes((a as HTMLInputElement).type));
+      if (onControl) {
+        const primary = fr.querySelector<HTMLButtonElement>('[data-primary]:not([disabled])');
+        if (primary) { e.preventDefault(); primary.click(); }
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
+    // Esc closes an open confirmation first ("Make it forget" -> Keep)
+    const confirm = fr?.querySelector<HTMLElement>('.forget .confirm:not([hidden])');
+    if (confirm) { e.preventDefault(); confirm.querySelector<HTMLButtonElement>('button:not(.danger)')?.click(); return; }
+    // Esc backs out of sub-views (and stops the automation-mode Esc from resuming the game)
     const back: Partial<Record<Exclude<View, null>, () => void>> = {
       settings: () => setView('title'),
       brief: () => setView('title'),
@@ -277,11 +331,16 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
     };
     const fn = view ? back[view] : undefined;
     if (fn) { e.preventDefault(); fn(); }
+    // the gate (first visit), title, death and win screens have no "back": Esc does nothing there
+    else if (view === 'gate' || view === 'dead' || view === 'won' || view === 'title') e.preventDefault();
   }, { signal: ac.signal });
 
   const ui: UI & { dispose(): void } = {
     show(s: Screen, world?: World): void {
+      const prev = screen;
       screen = s;
+      if (s === 'playing' && prev === 'paused' && world) hud.resumed(world);
+      if (s === 'paused' && world) fillObjectives(world);
       if (s === 'title') { gateRequired = !warningsAcknowledged(); setView(gateRequired ? 'gate' : 'title'); }
       else if (s === 'playing') setView(null);
       else if (s === 'paused') { notice.hidden = true; resumeBtn.textContent = 'Resume'; resumeBtn.disabled = false; setView('pause'); }

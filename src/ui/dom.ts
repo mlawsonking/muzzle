@@ -29,6 +29,13 @@ export function focusFirst(container: HTMLElement, primaryFirst = true): void {
   el?.focus({ preventScroll: true });
 }
 
+/** keyboard-focusable, visible, enabled controls inside `container`, in DOM (= tab) order */
+export function focusables(container: HTMLElement): HTMLElement[] {
+  const sel = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+  return [...container.querySelectorAll<HTMLElement>(sel)].filter((el) =>
+    (el.offsetParent !== null || el.getClientRects().length > 0) && !el.closest('[inert]') && !el.closest('[hidden]'));
+}
+
 /** Arrow Up/Down moves focus between the buttons of a vertical menu. */
 export function menuKeys(menu: HTMLElement): void {
   menu.addEventListener('keydown', (e) => {

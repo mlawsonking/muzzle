@@ -25,7 +25,8 @@ import { buildIR, roomAcoustics, type RoomAcousticInfo, type RoomShape } from '.
 import { occlusionCutoff, occlusionHighpass, outputGain, propagationDelay, type DynamicRange } from './mapping';
 import { TRIM_DB } from './synth';
 
-export interface AudioLayers { ambience: boolean; body: boolean; score: boolean; presence: boolean }
+/** beacons = the player's wayfinding cues (unthrown relays tick, the powered lift panel chimes) */
+export interface AudioLayers { ambience: boolean; body: boolean; score: boolean; presence: boolean; beacons: boolean }
 export interface MuzzleAudioOptions {
   /** render into this context instead of creating a realtime AudioContext (offline harness) */
   context?: BaseAudioContext;
@@ -50,6 +51,8 @@ export type AudioDebugInfo = {
   anechoic: number;
   buffersBuilt: number;
   buildMs: number;
+  /** wayfinding cues played so far (relay ticks, lift chimes) */
+  beacons: number;
   last: DebugSound[];
 };
 export interface MuzzleAudio extends AudioEngine {
@@ -65,6 +68,19 @@ const MAX_SLOTS = 6;
 const SUSTAIN_HZ = 8;
 /** calibration of the diffuse reverb send (game dB) */
 const REVERB_K = 6;
+
+/**
+ * Wayfinding beacons (presentation only: synthesised here, never emitted into the sim, so the hunter cannot hear
+ * them). Loudness is game dB @ 1 m, run through propagate() like any world sound; below BEACON_FLOOR_DB perceived
+ * they are not played at all, which puts the edge of hearing at ~15 m of path in the open (12 m: faint).
+ */
+export const BEACON = {
+  relayDb: 50, relayPeriod: 1.4, relayRates: [0.9, 1.0, 1.12] as readonly number[],
+  chimeDb: 56, chimePeriod: 2.4,
+  floorDb: 25,
+  /** near/far contrast on top of the compressive dB mapping: 5 m clearly louder than 12 m */
+  expand: { ref: 35, k: 0.5 },
+} as const;
 
 // ------------------------------------------------------------------ param helpers
 type AnyParam = AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
@@ -258,11 +274,14 @@ interface HunterTrack {
 
 interface Emitter { kind: string; pos: Vec3; roomId: string; rate: number; loud: number }
 
+/** a gunshot's perceived level at its own shooter's ears (125 dB at 1 m; the muzzle is < 1 m from the head) */
+const SHOOTER_PERCEIVED_DB = 125 - 0.08 * 0.5;
+
 const MODE_THREAT: Record<string, number> = { dormant: 0, roam: 0.1, investigate: 0.35, search: 0.45, stalk: 0.75, charge: 1, attack: 1, staggered: 0.55 };
 
 // ------------------------------------------------------------------ the engine
 export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
-  const layersOn: AudioLayers = { ambience: true, body: true, score: true, presence: true, ...(opts.layers ?? {}) };
+  const layersOn: AudioLayers = { ambience: true, body: true, score: true, presence: true, beacons: true, ...(opts.layers ?? {}) };
   const rand = new Rand(opts.seed ?? ((Math.random() * 2 ** 32) >>> 0));
   const offline = !!opts.context;
 
@@ -277,7 +296,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   // graph
   let mix!: GainNode, master!: GainNode, cut!: GainNode, comp!: DynamicsCompressorNode, limiter!: DynamicsCompressorNode, clipper!: WaveShaperNode;
   let worldBus!: GainNode, worldLP!: BiquadFilterNode, worldDuck!: GainNode, ambDuck!: GainNode, bodyBus!: GainNode, bodyDuck!: GainNode, gunBus!: GainNode;
-  let reverbBus!: GainNode, reverbDuck!: GainNode, scoreDuck!: GainNode, stingBus!: GainNode, bodyBoost!: GainNode;
+  let reverbBus!: GainNode, reverbDuck!: GainNode, scoreDuck!: GainNode, stingBus!: GainNode, testBus!: GainNode, bodyBoost!: GainNode;
   // score / beds
   let subGain!: GainNode, bedGain!: GainNode, stalkGain!: GainNode;
   let airGain!: GainNode, airLP!: BiquadFilterNode, rumbleGain!: GainNode, rumbleLP!: BiquadFilterNode, fanGain!: GainNode;
@@ -315,6 +334,8 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   let hunterDist: number | null = null;
   let anyListening = false;
   let menuPaused = false;
+  const nextBeacon = new Map<string, number>();
+  let beaconCount = 0;
 
   // ---------------------------------------------------------------- setup
   function buildGraph(c: BaseAudioContext): void {
@@ -334,6 +355,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     applyRange();
     mix.connect(cut).connect(master).connect(comp).connect(limiter).connect(clipper).connect(c.destination);
     stingBus = c.createGain(); stingBus.connect(master);
+    testBus = c.createGain(); testBus.connect(master);
 
     worldBus = c.createGain();
     worldLP = c.createBiquadFilter(); worldLP.type = 'lowpass'; worldLP.frequency.value = 20000; worldLP.Q.value = 0.5;
@@ -473,6 +495,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     tracks.clear();
     for (const v of voices) v.stop(t);
     for (const h of heads) h.stop(t);
+    nextBeacon.clear();
     ended = null; paused = false; chargeUntil = -1; chargeDrop = false; listeningUntil = -1;
     fatigue = 0; threat = 0; stalkness = 0; exertion = 0; holding = false; breathDebt = 0;
     lastTick = -1; listenerInit = false; listenerRoom = null;
@@ -605,14 +628,21 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   }
 
   // ---------------------------------------------------------------- playback primitives
-  interface SpatialOpts { near?: number; trimDb?: number; extraLP?: number; sendScale?: number; offsetDelay?: number }
-  /** play one or more buffers as a world sound described by `ev`, through propagate() */
-  function playWorld(world: World, ev: SoundEvent, layers: Layer[], now: number, o: SpatialOpts = {}): void {
+  interface SpatialOpts {
+    near?: number; trimDb?: number; extraLP?: number; sendScale?: number; offsetDelay?: number;
+    /** not played at all below this perceived dB */
+    minDb?: number;
+    /** extra level slope (dB per perceived dB around `ref`): steeper near/far contrast than the global mapping */
+    expand?: { ref: number; k: number };
+  }
+  /** play one or more buffers as a world sound described by `ev`, through propagate(); false if not played */
+  function playWorld(world: World, ev: SoundEvent, layers: Layer[], now: number, o: SpatialOpts = {}): boolean {
     const pr = propagate(world, ev, { x: lis.x, y: lis.y, z: lis.z }, -Infinity);
-    const g = outputGain(pr.perceivedLoudness, range) * dbToLin(o.trimDb ?? 0);
+    if (o.minDb !== undefined && !(pr.perceivedLoudness >= o.minDb)) return false;
+    const g = outputGain(pr.perceivedLoudness, range) * dbToLin((o.trimDb ?? 0) + (o.expand ? o.expand.k * (pr.perceivedLoudness - o.expand.ref) : 0));
     const delay = propagationDelay(pr.pathLength) + (o.offsetDelay ?? 0);
     log(ev, pr, linToDb(g), delay);
-    if (g <= 0.0003) return;
+    if (g <= 0.0003) return false;
     const when = now + delay;
     const v = allocVoice(now);
     const near = o.near ?? 0;
@@ -634,6 +664,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     } else { v.route(null, null); }
     v.play(layers, when);
     const n = activeCounts(now).v; if (n > peakVoices) peakVoices = n;
+    return true;
   }
 
   /** head-locked sound (the player's own body / gun) */
@@ -723,18 +754,27 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     playWorld(world, ev, layers, now, opts);
   }
 
+  /**
+   * The player's own gunshot layers. Shared by the real shot and playTestSound (the pre-play volume check), so the
+   * check is the same buffers, at the same level, through the same bus and master chain.
+   * `g` = output gain of the perceived level at the shooter's ears; `send` = reverb send gain into `roomId`.
+   */
+  function ownGunshotLayers(bus: AudioNode, g: number, send: number, roomId: string | null, now: number): void {
+    const b = bank!;
+    const room = roomId ? rooms.get(roomId) : undefined;
+    // smaller harder rooms: more crack; big rooms: more body
+    const small = room ? 1 - smoothstep(150, 1500, room.ac.volume) : 0.5;
+    playHead(bus, b.pick('gun-crack'), g * dbToLin(-1 + 2 * small), now, { sendRoom: roomId, sendGain: send });
+    playHead(bus, b.pick('gun-body'), g * dbToLin(-2 - 1.5 * small), now, { pan: rand.range(-0.05, 0.05) });
+    playHead(bus, b.pick('gun-mech'), g * dbToLin(TRIM_DB['gun-mech'] ?? -15), now, { pan: 0.3, at: now + 0.002 });
+  }
+
   function playerGunshot(world: World, ev: SoundEvent, now: number): void {
     const b = bank!;
     const pr = propagate(world, ev, { x: lis.x, y: lis.y, z: lis.z }, -Infinity);
     const g = outputGain(pr.perceivedLoudness, range);
     log(ev, pr, linToDb(g), 0);
-    const send = outputGain(reverbSendDb(ev, pr), range);
-    const room = listenerRoom ? rooms.get(listenerRoom) : undefined;
-    // smaller harder rooms: more crack; big rooms: more body
-    const small = room ? 1 - smoothstep(150, 1500, room.ac.volume) : 0.5;
-    playHead(gunBus, b.pick('gun-crack'), g * dbToLin(-1 + 2 * small), now, { sendRoom: listenerRoom, sendGain: send });
-    playHead(gunBus, b.pick('gun-body'), g * dbToLin(-2 - 1.5 * small), now, { pan: rand.range(-0.05, 0.05) });
-    playHead(gunBus, b.pick('gun-mech'), g * dbToLin(TRIM_DB['gun-mech'] ?? -15), now, { pan: 0.3, at: now + 0.002 });
+    ownGunshotLayers(gunBus, g, outputGain(reverbSendDb(ev, pr), range), listenerRoom, now);
     earFatigue(now);
     // the spent casing lands to the right, ~0.5 s later
     const p = world.player;
@@ -856,6 +896,43 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     const slot = Number.isFinite(sendDb) ? slotFor(pr.reverbRoomId, now) : null;
     if (slot) { s.route(slot.roomId, slot.input); glide(s.send.gain, outputGain(sendDb, range) * dbToLin(trimDb) * (1 - 0.7 * near), now, tau); }
     else { s.route(null, null); glide(s.send.gain, 0, now, tau); }
+  }
+
+  /**
+   * Wayfinding by ear: each UNTHROWN relay arcs with a slow electrical tick (its own pitch), and once all three are
+   * thrown the lift panel chimes softly until the lift is called. Synthesised events through propagate() (occluded,
+   * heard through doorways, silent beyond ~15 m of path); never part of the sim, so the hunter does not hear them.
+   */
+  function updateBeacons(world: World, now: number): void {
+    if (!layersOn.beacons || !bank || world.phase !== 'playing') return;
+    const def = world.level.def;
+    const fire = (key: string, period: number, phase: number, play: () => void): void => {
+      let due = nextBeacon.get(key);
+      if (due === undefined) { due = now + phase; nextBeacon.set(key, due); }
+      if (now < due) return;
+      play();
+      // never bunch up after a stall (tab hidden, slow frame): next tick is one period from now
+      nextBeacon.set(key, Math.max(due + period, now + period * 0.5) + rand.range(-0.06, 0.06));
+    };
+    let unthrown = 0;
+    for (let i = 0; i < def.relays.length; i++) {
+      const rd = def.relays[i]!, st = world.relays.find((r) => r.id === rd.id);
+      const key = 'beacon:' + rd.id;
+      if (!st || st.thrown) { nextBeacon.delete(key); continue; }
+      unthrown++;
+      const rate = BEACON.relayRates[i % BEACON.relayRates.length]!;
+      // a little in front of the panel, at panel height
+      const pos = { x: rd.pos.x - Math.sin(rd.facingYaw) * 0.15, y: 1.4, z: rd.pos.z - Math.cos(rd.facingYaw) * 0.15 };
+      fire(key, BEACON.relayPeriod * (0.96 + 0.04 * i), 0.3 + 0.45 * i, () => {
+        if (playWorld(world, synth('relay-beacon', pos, BEACON.relayDb, 'world', rd.id, world), [{ buf: bank!.pick('relay-beacon'), rate: rate * rand.range(0.99, 1.01) }], now, { minDb: BEACON.floorDb, expand: BEACON.expand, trimDb: TRIM_DB['relay-beacon'] ?? 0 })) beaconCount++;
+      });
+    }
+    if (unthrown === 0 && def.relays.length > 0 && world.lift.phase === 'ready') {
+      const pp = def.lift.panelPos;
+      fire('beacon:lift', BEACON.chimePeriod, 0.8, () => {
+        if (playWorld(world, synth('lift-chime', { x: pp.x, y: 1.5, z: pp.z }, BEACON.chimeDb, 'world', 'lift', world), [{ buf: bank!.pick('lift-chime') }], now, { minDb: BEACON.floorDb, expand: BEACON.expand, trimDb: TRIM_DB['lift-chime'] ?? 0 })) beaconCount++;
+      });
+    } else nextBeacon.delete('beacon:lift');
   }
 
   function updateSustained(world: World, now: number): void {
@@ -1084,6 +1161,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     if (ended || paused) return;
     const doSustain = now >= nextSustain;
     if (doSustain) { nextSustain = now + 1 / SUSTAIN_HZ; updateSustained(world, now); }
+    updateBeacons(world, now);
     updateHunters(world, now, dt, doSustain);
     updateBody(world, now, dt);
     updateAmbience(world, now, dt);
@@ -1134,17 +1212,23 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       const c = ensure();
       if (!c || !bank) return;
       const now = c.currentTime + 0.01;
-      const g = outputGain(125, range);
-      const slot = listenerRoom ? slotFor(listenerRoom, now) : null;
-      const layer = (name: string, gain: number, pan: number): void => {
-        const h = allocHead(now); h.setBus(stingBus);
-        if (slot) { h.route(slot.roomId, slot.input); setNow(h.send.gain, 0.12, now); } else h.route(null, null);
-        setNow(h.gain.gain, gain, now); setNow(h.pan.pan, pan, now);
-        h.play(bank!.pick(name), now);
-      };
-      layer('gun-crack', g * dbToLin(-1), 0);
-      layer('gun-body', g * dbToLin(-2.5), 0);
-      layer('gun-mech', g * dbToLin(TRIM_DB['gun-mech'] ?? -15), 0.3);
+      // the exact in-game shot: the same perceived level at the shooter's ears (propagated from the muzzle when a
+      // world is attached), the same layers and room colour, through the same master chain
+      // (testBus -> master -> compressor -> limiter -> clip). Only the pause/death `cut` stage is bypassed, so the
+      // check is at full level from the pause menu too, as a real shot is.
+      let g = outputGain(SHOOTER_PERCEIVED_DB, range), send = 0;
+      let roomId: string | null = listenerRoom;
+      const w = attached;
+      if (w) {
+        const p = w.player;
+        const muzzle = { x: p.pos.x - Math.sin(p.yaw) * 0.45, y: p.eyeHeight - 0.12, z: p.pos.z - Math.cos(p.yaw) * 0.45 };
+        const ev = synth('gunshot', muzzle, 125, 'player', 'player', w);
+        const pr = propagate(w, ev, { x: p.pos.x, y: p.eyeHeight, z: p.pos.z }, -Infinity);
+        g = outputGain(pr.perceivedLoudness, range);
+        send = outputGain(reverbSendDb(ev, pr), range);
+        roomId = roomId ?? pr.listenerRoomId ?? null;
+      }
+      ownGunshotLayers(testBus, g, send, roomId, now);
     },
     getDebugInfo(): AudioDebugInfo {
       const now = ctx ? ctx.currentTime : 0;
@@ -1154,7 +1238,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         voices: n.v, headVoices: n.h, peakVoices, sustained: sustained.size + [...tracks.values()].filter((t) => t.presence).length,
         reverbSlots: slots.size, listenerRoom, threat: Math.round(threat * 100) / 100, hunterDist: hunterDist === null ? null : Math.round(hunterDist * 10) / 10,
         hunterListening: anyListening, fatigue: Math.round(fatigue * 100) / 100, anechoic: Math.round(anechoic * 100) / 100,
-        buffersBuilt: bank?.builtCount ?? 0, buildMs: Math.round(bank?.buildMs ?? 0), last: lastSounds.slice(),
+        buffersBuilt: bank?.builtCount ?? 0, buildMs: Math.round(bank?.buildMs ?? 0), beacons: beaconCount, last: lastSounds.slice(),
       };
     },
     dispose(): void {

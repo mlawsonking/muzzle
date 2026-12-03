@@ -65,7 +65,8 @@ async function newPage(browser, opts = {}) {
   if (opts.init) await page.addInitScript(opts.init);
   return { ctx, page, errors };
 }
-const shot = (page, name) => page.screenshot({ path: path.join(OUT, `ui-${name}.png`) });
+// software GL on a loaded machine can take tens of seconds per frame: be patient with screenshots
+const shot = (page, name) => page.screenshot({ path: path.join(OUT, `ui-${name}.png`), timeout: 180000 });
 const state = (page) => page.evaluate(() => window.__muzzle.getState());
 const view = (page) => page.evaluate(() => document.querySelector('#ui .view.on')?.dataset.view ?? null);
 const waitScreen = (page, s, timeout = 30000) => page.waitForFunction((s) => window.__muzzle?.getState().screen === s, s, { timeout })
@@ -125,6 +126,13 @@ async function focusInfo(page) {
       await shot(page, 'gate-full');
       await page.setViewportSize(VIEW);
 
+      // focus starts inside the gate (no Tab needed), and Tab is trapped in the dialog
+      const f0 = await focusInfo(page);
+      check(f0 && f0.view === 'gate', `gate has initial focus inside the dialog (${f0 && f0.tag} "${f0 && f0.text}")`);
+      await page.keyboard.press('Shift+Tab');
+      check(/I understand/.test((await focusInfo(page))?.text || ''), 'Shift+Tab from the first control wraps to Continue (focus trap)');
+      await page.keyboard.press('Tab');
+      check((await focusInfo(page))?.text === f0?.text, 'Tab from Continue wraps back to the first control');
       // keyboard only: tab through the gate, flip Reduced flash, continue
       const seen = [];
       let flipped = false;
@@ -180,20 +188,42 @@ async function focusInfo(page) {
       await shot(page, 'brief');
       await page.keyboard.press('Enter');
       await waitScreen(page, 'playing');
-      check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000 }).then(() => true, () => false), 'Descend acquired real pointer lock on the canvas');
+      check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'Descend acquired real pointer lock on the canvas');
 
-      // onboarding line + objective, in real time
-      await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; m.step(Math.max(0, 150 - m.world.tick)); m.stepPaused = false; });
-      await page.waitForTimeout(800);
-      check(/look/i.test(await page.evaluate(() => document.querySelector('#ui .teach.on')?.textContent || '')), 'onboarding: first line teaches looking');
-      await page.waitForTimeout(1400);
+      // onboarding: the diegetic brief first, then look (no input at all: the sequence must not stall)
+      const teachText = () => page.evaluate(() => document.querySelector('#ui .teach.on')?.textContent || '');
+      await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; m.step(Math.max(0, 150 - m.world.tick)); });
+      await page.waitForTimeout(900);
+      check(/three relay panels.*red lights/i.test(await teachText()), `onboarding: opens with the brief ("${await teachText()}")`);
+      await shot(page, 'hud-brief');
+      // the HUD sees sim time once per frame: advance a second per frame, as a slow real frame rate would
+      const lookAt = await page.evaluate(async () => {
+        const m = window.__muzzle;
+        for (let i = 0; i < 30; i++) { m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); if (/look/i.test(document.querySelector('#ui .teach.on')?.textContent || '')) return m.world.time; }
+        return -1;
+      });
+      check(lookAt > 0 && lookAt < 20, `onboarding: then teaches looking (at ${lookAt.toFixed(1)} s, no input)`);
+      await page.waitForTimeout(900);
       await shot(page, 'hud-onboarding');
+      // never stalls: with no input at all, "fire" comes and goes and the hint after it is reached
+      const lines = await page.evaluate(async () => {
+        const m = window.__muzzle, seen = [];
+        for (let i = 0; i < 40; i++) { m.teleportHunter(68.5, 36); m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); const t = document.querySelector('#ui .teach.on')?.textContent || ''; if (t && seen[seen.length - 1] !== t) seen.push(t); }
+        return seen;
+      });
+      console.log('      onboarding lines: ' + lines.join(' | '));
+      check(lines.some((l) => /every shot tells it where you are/i.test(l)) && /move/i.test(lines.join(' ')), 'onboarding: with no input, move and fire (+ "every shot tells it where you are") still show');
+      check(await page.evaluate(() => !!JSON.parse(localStorage.getItem('muzzle.meta.v1')).hints.fire), 'seen hints persisted in muzzle.meta.v1');
+      await page.evaluate(() => { window.__muzzle.stepPaused = false; });
 
       // HUD prompts (deterministic stepping)
       await page.evaluate(DRIVER);
       await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; const r = m.world.level.def.relays[0]; window.__drive.standAt(r.pos, r.facingYaw); m.step(1); m.setInput({ interact: true }); m.step(70); });
       await page.waitForTimeout(900);
       check(/hold E\s+throw relay/.test(await page.evaluate(() => document.querySelector('#ui .prompt.on')?.textContent || '')), 'relay prompt "hold E  throw relay" with arc');
+      const box = await page.evaluate(() => { const r = document.querySelector('#ui .prompt.on').getBoundingClientRect(), t = document.querySelector('#ui .teach').getBoundingClientRect(); return { top: r.top / innerHeight, bottom: r.bottom / innerHeight, arc: getComputedStyle(document.querySelector('#ui .prompt .arc')).display !== 'none', teachTop: t.top / innerHeight }; });
+      check(box.top > 0.70 && box.bottom < 0.77 && box.arc, `relay prompt sits at ${(100 * box.top).toFixed(1)}..${(100 * box.bottom).toFixed(1)}% of the height (below the rear sight ~65%, above the hands ~75%), hold arc shown`);
+      check(box.bottom < box.teachTop, 'prompt does not overlap the hint line');
       await shot(page, 'hud-relay');
       await page.evaluate(() => { const m = window.__muzzle; window.__drive.run(80); m.setInput({}); m.step(1); });
       await page.waitForTimeout(1600);
@@ -240,16 +270,22 @@ async function focusInfo(page) {
       await waitScreen(page, 'paused');
       await page.waitForTimeout(800);
       await shot(page, 'pause');
+      const objItems = await page.evaluate(() => [...document.querySelectorAll('[data-view=pause] .objectives li')].map((li) => (li.classList.contains('done') ? '[x] ' : '[ ] ') + li.textContent));
+      check(objItems.length === 5 && /\[x\] Relay A/.test(objItems[0]) && /lift/i.test(objItems[3]), `pause screen lists the objective (${objItems.join('; ')})`);
       // pause keyboard: settings sub-view and back
       await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
       await page.waitForTimeout(500);
       await shot(page, 'pause-settings');
+      await page.evaluate(() => [...document.querySelectorAll('[data-view=pause] button')].find((b) => b.textContent === 'Replay hints' && b.offsetParent).click());
+      check(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('muzzle.meta.v1')).hints).length === 0), 'Replay hints (pause settings) clears the seen flags');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
       check((await focusInfo(page))?.text === 'Resume', 'Esc returns from pause settings to the pause menu');
       await page.waitForTimeout(1200);
       await page.keyboard.press('Enter'); // Resume (keyboard gesture)
       await waitScreen(page, 'playing');
+      const resumedObj = await page.waitForFunction(() => /Relays 1 of 3/.test(document.querySelector('#ui .objective.on')?.textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
+      check(resumedObj, 'the objective line re-appears after resuming');
 
       // tab hidden -> pause
       await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
@@ -267,13 +303,15 @@ async function focusInfo(page) {
       await page.waitForTimeout(1000);
       check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-view=dead]')).opacity) < 0.2, 'death screen waits ~2.5 s before fading in');
       await page.waitForTimeout(3500);
+      check(await page.evaluate(() => getComputedStyle(document.querySelector('[data-view=dead]')).opacity) > 0.9, 'death screen fully in by ~4.5 s');
       await shot(page, 'death');
       check((await focusInfo(page))?.text === 'Try again', 'death screen focuses Try again');
       // forget confirm
       await page.click('[data-view=dead] .forget button.quiet');
       await page.waitForTimeout(200);
       await shot(page, 'death-forget-confirm');
-      await page.click('[data-view=dead] .forget .confirm button:not(.danger)');
+      await page.keyboard.press('Escape');
+      check(await page.evaluate(() => document.querySelector('[data-view=dead] .forget .confirm').hidden), 'Esc closes the forget confirmation (Keep)');
 
       const before = await page.evaluate(() => window.__listeners());
       // retry -> win
@@ -284,6 +322,12 @@ async function focusInfo(page) {
       const liftLine = await page.evaluate(() => document.querySelector('#ui .objective.on')?.textContent || '');
       check(/The lift is coming\. \d+/.test(liftLine), `lift countdown line ("${liftLine}")`);
       await shot(page, 'hud-lift');
+      // mid-wait (eta ~25 s): still up, dim
+      await page.evaluate(() => window.__drive.run(60 * 18));
+      await page.waitForTimeout(900);
+      const mid = await page.evaluate(() => { const o = document.querySelector('#ui .objective'); return { on: o.classList.contains('on'), dim: o.classList.contains('dim'), text: o.textContent, eta: window.__muzzle.world.lift.eta }; });
+      check(mid.on && mid.dim && /The lift is coming\. 2\d/.test(mid.text), `lift countdown stays up, dim, through the wait ("${mid.text}", eta ${mid.eta.toFixed(1)})`);
+      await shot(page, 'hud-lift-dim');
       const phase = await page.evaluate(() => { const d = window.__drive; d.waitLift(); d.board(); return window.__muzzle.world.phase; });
       check(phase === 'won', 'relays + lift + board driven through debug hooks -> won');
       await waitScreen(page, 'won');
@@ -383,7 +427,9 @@ async function focusInfo(page) {
       await page.goto(base + '?debug=1&seed=11');
       await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
       check(await view(page) === 'gate', 'no storage: gate shown');
-      await page.click('[data-view=gate] [data-primary]');
+      await page.waitForTimeout(300);
+      await page.keyboard.press('Enter'); // no Tab first: the gate has initial focus and Enter continues
+      check(await page.waitForFunction(() => document.querySelector('#ui .view.on')?.dataset.view === 'title', null, { timeout: 5000 }).then(() => true, () => false), 'gate: Enter right after load continues (no Tab needed)');
       await waitView(page, 'title');
       await page.waitForTimeout(600);
       check(/not keeping data/.test(await page.evaluate(() => document.querySelector('#ui .foot').textContent)), 'no storage: title says progress is not kept');
