@@ -230,7 +230,47 @@ export class RunnerBot implements Bot {
   }
 }
 
-export const BOT_NAMES = ['cautious', 'runner', 'hider', 'random', 'objective', 'objective-walk'] as const;
+/**
+ * Stands its ground: walks the objective, but once it hears the hunter within 20 m it backs into the spot and
+ * never moves again, firing at every hunter sound it hears (reloading in place). The anti-pattern: it must die.
+ */
+export class TurretBot implements Bot {
+  readonly name = 'turret';
+  private ear = new HunterEar();
+  private walker: Walker;
+  private aim: EarAim;
+  private order: string[] | null = null;
+  private lastShot = -1e9;
+  private plantedUntil = -1;
+  private status = 'walk';
+  constructor(seed = 1) { const r = new Rng(seed ^ 0x68e31da4); this.walker = new Walker(r); this.aim = new EarAim(r); }
+  state(): string { return this.status; }
+  act(o: BotObservation): Input {
+    const input = neutral();
+    const me = o.self;
+    this.ear.update(o);
+    if (!this.order) this.order = relayTour(o);
+    if (me.mag === 0 && !me.reloading) input.reload = true;
+    if (this.ear.distance(o.time) < 20 && o.time - this.ear.lastHeard < 1) this.plantedUntil = Infinity;
+    if (o.time < this.plantedUntil) {
+      this.status = me.reloading ? 'reloading' : 'turret';
+      const f = this.ear.last;
+      if (f && o.time - f.time < 0.6) {
+        if (aimAndFire(o, f.pos, input, this.aim.ready(o.time) && o.time - this.lastShot > 0.45, 0.1, this.aim.error(o.time))) this.lastShot = o.time;
+      }
+      return input;
+    }
+    this.status = 'walk';
+    const g = objectiveGoal(o, this.order);
+    const d = dist(me.pos, g.stand);
+    if ((g.kind === 'relay' || g.kind === 'panel') && d < 0.45) { this.walker.operate(o, g, input); return input; }
+    if (g.kind === 'wait' && d < 0.6) return input;
+    this.walker.steer(o, g.stand, input);
+    return input;
+  }
+}
+
+export const BOT_NAMES = ['cautious', 'runner', 'hider', 'hider-rotate', 'turret', 'random', 'objective', 'objective-walk'] as const;
 
 export function makeBot(name: string, seed: number): Bot {
   if (name === 'random') return new RandomWalkBot(seed);
@@ -239,6 +279,8 @@ export function makeBot(name: string, seed: number): Bot {
   if (name === 'cautious') return new CautiousBot(seed);
   if (name === 'runner') return new RunnerBot(seed);
   if (name === 'hider') return new HiderBot(seed);
+  if (name === 'turret') return new TurretBot(seed);
+  if (name === 'hider-rotate') return new HiderBot(seed, { rotate: true });
   if (name.startsWith('hider:')) return new HiderBot(seed, { spot: name.slice(6) });
   throw new Error(`unknown bot ${name} (${BOT_NAMES.join(' | ')} | hider:<spotId>)`);
 }

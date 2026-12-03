@@ -170,7 +170,7 @@ export class CautiousBot implements Bot {
   }
 }
 
-export interface HiderOptions { spot?: string; hideFor?: number }
+export interface HiderOptions { spot?: string; hideFor?: number; /** hide in a random one of the three nearest spots each time instead of the nearest */ rotate?: boolean }
 
 export class HiderBot extends CautiousBot {
   override readonly name: string = 'hider';
@@ -198,6 +198,8 @@ export class HiderBot extends CautiousBot {
     }
     if (this.spot && now < this.hideUntil) {
       const d = dist(me.pos, this.spot);
+      // its spot is too far to reach: it freezes where it is instead
+      if (d > 45) { this.status = 'freeze'; input.crouch = true; return input; }
       this.status = d < 0.5 ? 'hiding' : 'to-hide';
       if (d < 0.5) { input.crouch = true; return input; }
       this.walker.steer(o, this.spot, input);
@@ -213,7 +215,9 @@ export class HiderBot extends CautiousBot {
   private pickSpot(o: BotObservation): Vec2 {
     const spots = o.level.def.hidingSpots;
     const nav = o.level.nav(BOT_NAV_RADIUS);
-    const pick = this.hopts.spot ? spots.find((s) => s.id === this.hopts.spot) : [...spots].sort((a, b) => dist(a.pos, o.self.pos) - dist(b.pos, o.self.pos))[0];
+    const near = [...spots].sort((a, b) => dist(a.pos, o.self.pos) - dist(b.pos, o.self.pos));
+    // rotate: a random one of the three nearest each time; default: always the nearest (the same places every night)
+    const pick = this.hopts.spot ? spots.find((s) => s.id === this.hopts.spot) : this.hopts.rotate ? near[Math.floor(this.rng.next() * Math.min(3, near.length))] : near[0];
     const p = pick ? pick.pos : o.self.pos;
     const k = nav.snap(p, 1.5);
     return k >= 0 ? nav.center(k) : p;

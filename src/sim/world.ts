@@ -121,7 +121,7 @@ function integrateHunter(world: World, h: HunterState, events: SimEvent[]): void
       const fr = world.level.doorFrames[d.index]!;
       const c = closestOnSegment(h.pos, fr.a, fr.b);
       const dd = Math.hypot(h.pos.x - c.x, h.pos.z - c.z);
-      if (dd < h.radius + 0.4 && (c.x - h.pos.x) * dv.x + (c.z - h.pos.z) * dv.z > 0) setDoor(world, d.index, true, 'hunter', true, events, h.id);
+      if (dd < h.radius + 0.4 && (c.x - h.pos.x) * dv.x + (c.z - h.pos.z) * dv.z > 0) setDoor(world, d.index, true, 'hunter', (h.stepDb ?? 0) > -6, events, h.id);
     }
   }
   const ax = dv.x - h.vel.x, az = dv.z - h.vel.z;

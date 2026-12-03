@@ -13,7 +13,7 @@ export { hitscan } from './gun';
 export { findInteractTarget } from './player';
 export {
   StubBrain, AuditorBrain, defaultBrainFactory, createHunterState, type BrainFactory,
-  AUDITOR_SPEED, AUDITOR_MAX_SPEED, CHARGE_WINDUP, ATTACK_WINDUP, CAMP_RADIUS, CAMP_LIMIT, STEP_DB,
+  AUDITOR_SPEED, AUDITOR_MAX_SPEED, CHARGE_WINDUP, ATTACK_WINDUP, ISOLATION_WINDOW, CHAIN_STAGGER_MIN, COMMIT_HITS, ATTACK_WINDUP_QUIET, CAMP_RADIUS, CAMP_LIMIT, STEP_DB,
   describeMemory, parseMemory, MEMORY_VERSION, STAGGER_FLOOR, STAGGER_FRESH, classifyCadence, type MemoryData, type CadenceClass,
 } from './hunter';
 export { hashWorld, snapshot, fnv1a } from './hash';

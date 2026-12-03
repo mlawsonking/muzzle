@@ -39,10 +39,11 @@ export function setDoor(world: World, index: number, open: boolean, by: 'player'
   d.lastChange = world.time;
   world.doorsVersion++;
   world.level.collision.doorClosed[index] = open ? 0 : 1;
-  const kind = by === 'hunter' ? 'door-bash' : slam ? 'door-slam' : open ? 'door-open' : 'door-close';
+  // the hunter bashes doors open, unless it is moving softly (it then eases them open like anyone else)
+  const kind = by === 'hunter' && slam ? 'door-bash' : slam ? 'door-slam' : open ? 'door-open' : 'door-close';
   const ev = emitSound(world, kind, mid, src, sid);
   events.push({ type: 'sound', tick: world.tick, sound: ev });
-  events.push({ type: 'door', tick: world.tick, doorwayId: d.doorwayId, open, by, slam: slam || by === 'hunter' });
+  events.push({ type: 'door', tick: world.tick, doorwayId: d.doorwayId, open, by, slam });
   return true;
 }
 

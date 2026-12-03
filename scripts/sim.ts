@@ -50,6 +50,13 @@ function report(label: string, results: EpisodeResult[]): void {
   console.log(`shots         median ${median(results.map((r) => r.shots))}  hits ${results.reduce((a, r) => a + r.hunterHits, 0)}  staggers ${results.reduce((a, r) => a + r.staggers, 0)}  charges/run ${(results.reduce((a, r) => a + r.charges, 0) / n).toFixed(2)}`);
   const sil = results.flatMap((r) => r.silences), sil10 = results.flatMap((r) => r.silences10);
   console.log(`rhythm        silences >=5 s: median ${median(sil).toFixed(0)}s p90 ${quant(sil, 0.9).toFixed(0)}s (${(sil.length / n).toFixed(1)}/run) | silences >=10 s: median ${median(sil10).toFixed(0)}s p90 ${quant(sil10, 0.9).toFixed(0)}s (${(sil10.length / n).toFixed(1)}/run) | hunter audible ${(median(results.map((r) => r.audibleShare)) * 100).toFixed(0)}% of the time`);
+  if (deaths.length) {
+    const leads = deaths.map((r) => r.lead), unwarned = deaths.filter((r) => !r.shrieked).map((r) => r.lead);
+    console.log(`lead          audible warning before the strike: min ${Math.min(...leads).toFixed(2)}s median ${median(leads).toFixed(1)}s; kills without a shriek in the last 10 s: ${unwarned.length}, their min lead ${unwarned.length ? Math.min(...unwarned).toFixed(2) : '-'}s`);
+    const after = deaths.filter((r) => r.firstContact >= 0).map((r) => r.time - r.firstContact);
+    console.log(`after contact survival (dead runs, first time within 10 m -> death): median ${median(after).toFixed(1)}s p90 ${quant(after, 0.9).toFixed(1)}s`);
+  }
+  console.log(`silent+near   stretches >= 5 s silent with it within 15 m: ${(results.reduce((a, r) => a + r.silentNear, 0) / n).toFixed(1)}/run`);
   const fs = results.flatMap((r) => r.foundStates);
   const hidRuns = results.filter((r) => r.foundStates.includes('hiding')).length;
   console.log(`touched while ${count(fs)}   (runs found while hiding: ${hidRuns}/${n})`);

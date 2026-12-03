@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CautiousBot, HiderBot, RandomWalkBot, RunnerBot, runEpisode } from '../src/bot';
+import { CautiousBot, HiderBot, RandomWalkBot, RunnerBot, runEpisode, TurretBot } from '../src/bot';
 import {
-  AuditorBrain, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
+  AuditorBrain, CHAIN_STAGGER_MIN, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
   teleportHunter, teleportPlayer, type HunterContext, type JsonValue, type ShotInfo, type SimEvent, type World,
 } from '../src/sim';
 import { throwRelay } from '../src/sim/world-actions';
@@ -19,6 +19,7 @@ describe('Auditor fairness invariants over seeded bot episodes', () => {
     ...Array.from({ length: 8 }, (_, i) => ({ name: 'runner', seed: 200 + i, mk: () => new RunnerBot(200 + i) })),
     ...Array.from({ length: 6 }, (_, i) => ({ name: 'hider', seed: 300 + i, mk: () => new HiderBot(300 + i) })),
     ...Array.from({ length: 6 }, (_, i) => ({ name: 'random', seed: 400 + i, mk: () => new RandomWalkBot(400 + i) })),
+    ...Array.from({ length: 6 }, (_, i) => ({ name: 'turret', seed: 600 + i, mk: () => new TurretBot(600 + i) })),
   ];
   const results = bots.map((b) => ({ ...b, ...runChecked(b.mk(), b.seed, 600) }));
 
@@ -33,10 +34,11 @@ describe('Auditor fairness invariants over seeded bot episodes', () => {
     expect(results.reduce((a, r) => a + r.hits, 0)).toBeGreaterThan(20);
   });
 
-  it('no kill without warning: a hunter sound was audible at the player within 3 s of every kill', () => {
+  it('no kill without warning: a hunter sound was audible within 3 s of every kill, and the audible lead was >= 1 s (or a shriek warned)', () => {
     const w = results.flatMap((r) => r.warnings);
     expect(w.length).toBeGreaterThan(0);
     expect(Math.max(...w)).toBeLessThanOrEqual(3);
+    expect(results.flatMap((r) => r.leads).length).toBe(w.length);
   });
 }, 120_000);
 
@@ -86,27 +88,48 @@ describe('Auditor behaviour', () => {
     expect(all.some((e) => e.type === 'hunter-cue' && e.cue === 'stalk-creep')).toBe(true);
   });
 
-  it('a hit always staggers at least the floor; repeated hits diminish (no stagger-lock)', () => {
+  // DESIGN CHANGE (round 2, deliberate, from the director): the old rule "a hit always staggers >= floor" is replaced by
+  // "a hit after >= 4 s without any hit staggers >= the learned floor (0.9 s min)". Follow-up hits inside the window
+  // halve down to ~0.2 s, and from the 3rd hit in a chain it commits: further hits only make it flinch.
+  it('isolated hits stagger >= floor; a volley halves, then it commits and only flinches', () => {
     const brain = new AuditorBrain();
     const world = createWorld({ seed: 3, brain });
     const h = world.hunters[0]!;
-    const ctx = { hunter: h, time: 10, dt: DT, random: () => 0.5, cue: () => {} } as unknown as HunterContext;
+    const cues: string[] = [];
+    const ctx = { hunter: h, time: 10, dt: DT, random: () => 0.5, cue: (c: string) => cues.push(c), vocalize: () => {} } as unknown as HunterContext;
     const shot: ShotInfo = { weaponId: 'pistol', time: 10, origin: { x: 0, y: 1.5, z: 0 }, dir: { x: 1, y: 0, z: 0 }, hitPoint: null, hitKind: 'hunter', normal: null, hunterId: 'auditor' };
+    const internals = brain as unknown as { staggerEnd: number; committed: boolean; lastDur: number };
     const durations: number[] = [];
     let t = 10;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 3; i++) {
       (ctx as { time: number }).time = t;
       brain.onShotHit(shot, ctx);
-      durations.push((brain as unknown as { staggerEnd: number }).staggerEnd - t);
+      durations.push(internals.lastDur);
       t += 0.45;
     }
-    for (const d of durations) expect(d).toBeGreaterThanOrEqual(STAGGER_FLOOR - 1e-9);
-    expect(durations[0]).toBeGreaterThan(durations[2]!);
-    // a fresh hit after a long pause staggers long again (but cadence learning shortened the 'rapid' class)
-    (ctx as { time: number }).time = t + 30;
+    expect(durations[0]).toBeGreaterThanOrEqual(STAGGER_FLOOR - 1e-9);
+    expect(durations[1]).toBeCloseTo(durations[0]! / 2, 5);
+    expect(durations[2]).toBeGreaterThanOrEqual(CHAIN_STAGGER_MIN - 1e-9);
+    expect(internals.committed).toBe(true);
+    expect(cues).toContain('commit');
+    // committed: further hits are shrugged off (no new stagger)
+    const end = internals.staggerEnd;
+    (ctx as { time: number }).time = t;
+    brain.onShotHit(shot, ctx);
+    expect(internals.staggerEnd).toBe(end);
+    expect(cues).toContain('flinch');
+    // after >= 4 s without a hit, a hit staggers >= the floor again
+    (ctx as { time: number }).time = t + 4.5;
+    h.mode = 'roam';
     brain.onShotHit({ ...shot }, ctx);
-    expect((brain as unknown as { staggerEnd: number }).staggerEnd - (t + 30)).toBeGreaterThanOrEqual(STAGGER_FLOOR - 1e-9);
-    expect(brain.memory.cadence.single).toBeGreaterThan(0);
+    expect(internals.staggerEnd - (t + 4.5)).toBeGreaterThanOrEqual(STAGGER_FLOOR - 1e-9);
+    expect(internals.committed).toBe(false);
+  });
+
+  it('standing still and firing steadily at point blank is fatal (TurretBot)', () => {
+    let deaths = 0;
+    for (let i = 0; i < 6; i++) if (runEpisode(new TurretBot(500 + i), { seed: 500 + i, maxSeconds: 600 }).outcome === 'dead') deaths++;
+    expect(deaths).toBe(6);
   });
 
   it('a relay hum draws it, then it leaves (no camping) while the player stays silent far away', () => {

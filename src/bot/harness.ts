@@ -73,6 +73,14 @@ export interface EpisodeResult {
   silences10: number[];
   /** fraction of the episode during which the player could hear the hunter (5 s windows) */
   audibleShare: number;
+  /** referee: first time the hunter came within 10 m of the player (-1 = never) */
+  firstContact: number;
+  /** on death: seconds from the start of the final audible stretch (gaps < 3 s) to the strike */
+  lead: number;
+  /** on death: a hunter shriek was audible to the player in the 10 s before the kill */
+  shrieked: boolean;
+  /** stretches >= 5 s with nothing audible while the hunter was within 15 m (it is listening / stalking close) */
+  silentNear: number;
   /** bot.state() at each moment the hunter touched the player (`found-player` cue) */
   foundStates: string[];
   /** memory after the episode (brain.serialize()) */
@@ -98,6 +106,7 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
   let modeBeforeAttack: string | null = null;
   const audible: number[] = [];
   const foundStates: string[] = [];
+  let firstContact = -1, lastShriek = -Infinity, silentNear = 0, nearSilentSince = -1, lastAud = -Infinity;
   while (world.phase === 'playing' && world.tick < maxTicks) {
     const input = bot.act(observe(world, events));
     events = step(world, makeInput(input));
@@ -110,7 +119,11 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
         if (e.to === 'charge') charges++;
         if (e.to === 'attack') modeBeforeAttack = e.from;
       } else if (e.type === 'sound' && e.sound.source === 'hunter') {
-        if (propagate(world, e.sound, head).audible && audible[audible.length - 1] !== world.time) audible.push(world.time);
+        if (e.sound.kind !== 'hunter-strike' && propagate(world, e.sound, head).audible) {
+          if (audible[audible.length - 1] !== world.time) audible.push(world.time);
+          if (e.sound.kind === 'hunter-shriek') lastShriek = world.time;
+          lastAud = world.time;
+        }
       } else if (e.type === 'hunter-cue' && e.cue === 'found-player') {
         foundStates.push(bot.state ? bot.state() : '-');
       } else if (e.type === 'player-death') {
@@ -118,14 +131,24 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
         botState = bot.state ? bot.state() : null;
       }
     }
+    const h0 = world.hunters[0];
+    if (h0) {
+      const dh = Math.hypot(h0.pos.x - p.pos.x, h0.pos.z - p.pos.z);
+      if (firstContact < 0 && dh < 10) firstContact = world.time;
+      const quietNear = dh < 15 && world.time - lastAud > 0.5;
+      if (quietNear) { if (nearSilentSince < 0) nearSilentSince = world.time; }
+      else { if (nearSilentSince >= 0 && world.time - nearSilentSince >= 5) silentNear++; nearSilentSince = -1; }
+    }
     opts.onTick?.(world, events);
   }
   const end = world.time;
-  let warning = 0, lastHeard = Infinity;
+  let warning = 0, lastHeard = Infinity, lead = 0;
   if (world.phase === 'dead') {
     const before = audible.filter((t) => t < end - 1e-9); // the strike itself does not count as warning
     if (before.length) {
       lastHeard = end - before[before.length - 1]!;
+      let k = before.length - 1;
+      if (lastHeard < 3) { while (k > 0 && before[k]! - before[k - 1]! < 3) k--; lead = end - before[k]!; }
       if (lastHeard < 4) {
         let i = before.length - 1;
         while (i > 0 && before[i]! - before[i - 1]! < 4) i--;
@@ -147,7 +170,7 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
     time: world.time, shots: world.stats.shots, hunterHits: world.stats.hunterHits, relays: world.stats.relays, liftCalled,
     staggers, charges, killMode, warning, lastHeardBeforeDeath: lastHeard, botState, silences, silences10,
     audibleShare: end > 0 ? Math.min(1, covered / end) : 0,
-    foundStates,
+    foundStates, firstContact, lead, shrieked: end - lastShriek < 10, silentNear,
     memory: world.brains[0] ? world.brains[0].serialize() : null,
   };
 }

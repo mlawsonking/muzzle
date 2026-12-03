@@ -4,7 +4,7 @@
  */
 import { runEpisode, type Bot, type EpisodeResult } from '../src/bot';
 import {
-  AUDITOR_MAX_SPEED, CAMP_RADIUS, DT, propagate, STAGGER_FLOOR, type JsonValue, type SimEvent, type Vec2, type World,
+  AUDITOR_MAX_SPEED, CAMP_RADIUS, CHAIN_STAGGER_MIN, DT, ISOLATION_WINDOW, propagate, STAGGER_FLOOR, type JsonValue, type SimEvent, type Vec2, type World,
 } from '../src/sim';
 
 export interface CheckResult {
@@ -15,6 +15,8 @@ export interface CheckResult {
   charges: number;
   hits: number;
   maxCampSeconds: number;
+  /** per kill: seconds from the start of the final audible stretch to the strike */
+  leads: number[];
 }
 
 export const CAMP_LIMIT_TEST = 40;
@@ -30,6 +32,10 @@ export function runChecked(bot: Bot, seed: number, maxSeconds: number, memory?: 
   let shriekTick = -1;
   let charges = 0, hits = 0;
   let staggerUntilTick = -1;
+  let lastHitTick = -1e9;
+  const audibleTimes: number[] = [];
+  let lastAudibleShriek = -Infinity;
+  const leads: number[] = [];
   let windupTick = -1;
   const camp: { since: number }[] = [];
   let maxCamp = 0;
@@ -43,12 +49,17 @@ export function runChecked(bot: Bot, seed: number, maxSeconds: number, memory?: 
     const head = { x: p.pos.x, y: p.eyeHeight, z: p.pos.z };
     const hhead = { x: h.pos.x, y: h.height - 0.2, z: h.pos.z };
     let strikeThisTick = false;
+    const flinched = events.some((e) => e.type === 'hunter-cue' && e.cue === 'flinch');
     for (const e of events) {
       if (e.type === 'sound') {
         const s = e.sound;
         if (s.source === 'hunter') {
           if (s.kind === 'hunter-strike') strikeThisTick = true;
-          else if (propagate(w, s, head).audible) lastAudibleAtPlayer = w.time;
+          else if (propagate(w, s, head).audible) {
+            lastAudibleAtPlayer = w.time;
+            audibleTimes.push(w.time);
+            if (s.kind === 'hunter-shriek') lastAudibleShriek = w.time;
+          }
           if (s.kind === 'hunter-shriek') shriekTick = w.tick;
           if (s.kind === 'door-locked') v(w, 'hunter rattled a locked door');
         } else if (s.source === 'player') {
@@ -62,11 +73,29 @@ export function runChecked(bot: Bot, seed: number, maxSeconds: number, memory?: 
         }
         if (e.to === 'attack') windupTick = w.tick;
       } else if (e.type === 'hunter-hit') {
+        // DESIGN CHANGE (round 2, by the director): "a hit always staggers >= floor" became
+        // "a hit that lands after >= 4 s without any hit staggers >= the learned floor (0.9 s min)".
+        // Follow-up hits inside 4 s halve (down to ~0.2 s) and after 3 in a chain it commits: hits only make it flinch.
         hits++;
-        staggerUntilTick = Math.max(staggerUntilTick, w.tick + Math.floor(STAGGER_FLOOR / DT) - 1);
-        windupTick = -1;
+        const isolated = (w.tick - lastHitTick) * DT >= ISOLATION_WINDOW;
+        lastHitTick = w.tick;
+        if (isolated && flinched) v(w, 'an isolated hit was shrugged off');
+        if (!flinched) {
+          const min = isolated ? STAGGER_FLOOR : CHAIN_STAGGER_MIN;
+          staggerUntilTick = Math.max(staggerUntilTick, w.tick + Math.floor(min / DT) - 1);
+          windupTick = -1;
+        }
       } else if (e.type === 'player-death') {
         warnings.push(w.time - lastAudibleAtPlayer);
+        // warning lead: start of the final audible stretch (gaps < 3 s) before the kill
+        let i = audibleTimes.length - 1;
+        if (i >= 0 && w.time - audibleTimes[i]! < 3) {
+          while (i > 0 && audibleTimes[i]! - audibleTimes[i - 1]! < 3) i--;
+          const lead = w.time - audibleTimes[i]!;
+          leads.push(lead);
+          const shrieked = w.time - lastAudibleShriek < 10;
+          if (lead < 1.0 - EPS && !shrieked) v(w, `kill with only ${lead.toFixed(2)} s of audible warning`);
+        }
         if (!(w.time - lastAudibleAtPlayer <= 3)) v(w, `kill without warning (last audible hunter sound ${(w.time - lastAudibleAtPlayer).toFixed(2)} s before)`);
       }
     }
@@ -77,7 +106,7 @@ export function runChecked(bot: Bot, seed: number, maxSeconds: number, memory?: 
       windupTick = -1;
     }
     // a hit staggers at least the floor
-    if (w.tick <= staggerUntilTick && h.mode !== 'staggered' && w.phase === 'playing') v(w, `hit did not stagger for the floor (mode ${h.mode})`);
+    if (w.tick <= staggerUntilTick && h.mode !== 'staggered' && w.phase === 'playing') v(w, `hit did not stagger for its minimum (mode ${h.mode})`);
     // speed caps, no teleports
     const moved = Math.hypot(h.pos.x - h.prevPos.x, h.pos.z - h.prevPos.z);
     if (moved > AUDITOR_MAX_SPEED * DT + EPS) v(w, `hunter moved ${(moved / DT).toFixed(2)} m/s (cap ${AUDITOR_MAX_SPEED})`);
@@ -106,5 +135,5 @@ export function runChecked(bot: Bot, seed: number, maxSeconds: number, memory?: 
     });
   };
   const result = runEpisode(bot, { seed, maxSeconds, ...(memory !== undefined ? { memory } : {}), onTick });
-  return { result, violations, warnings, charges, hits, maxCampSeconds: maxCamp };
+  return { result, violations, warnings, charges, hits, maxCampSeconds: maxCamp, leads };
 }
