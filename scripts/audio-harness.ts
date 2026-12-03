@@ -1,0 +1,283 @@
+/**
+ * Browser-side offline render harness (bundled by scripts/audio-render.cjs with esbuild and run
+ * in headless Chromium). Each scene drives a real sim World plus scripted hunter events, and
+ * feeds the REAL audio engine (src/audio/engine.ts) running on an OfflineAudioContext, frame
+ * by frame (ctx.suspend at every 1/60 s). Returns the rendered stereo buffer plus probes.
+ */
+import { createMuzzleAudio, type AudioLayers, type MuzzleAudio } from '../src/audio/engine';
+import {
+  createWorld, makeInput, roomAt, step, teleportHunter, teleportPlayer,
+  type HunterBrain, type HunterMode, type Input, type SimEvent, type SoundEvent, type SoundKind, type World,
+} from '../src/sim';
+
+const SR = 44100;
+const FPS = 60;
+
+const idleBrain = (): HunterBrain => ({ name: 'idle', step() {}, onSound() {}, onShotHit() {}, serialize: () => null, deserialize() {} });
+
+interface FrameOut { input?: Partial<Input>; events?: SimEvent[] }
+interface SceneCtx { world: World; audio: MuzzleAudio; t: number; k: number; mark(label: string): void; probe(key: string, v: unknown): void }
+interface Scene {
+  dur: number;
+  layers: Partial<AudioLayers>;
+  settings?: { dynamicRange?: 'full' | 'night' };
+  setup(world: World): void;
+  frame(c: SceneCtx): FrameOut | void;
+}
+
+// ------------------------------------------------------------------ helpers
+let sid = 100000;
+function sound(world: World, kind: SoundKind | string, pos: { x: number; y: number; z: number }, loudness: number, source: SoundEvent['source'], extra: Partial<SoundEvent> = {}): SimEvent {
+  const room = roomAt(world.level, { x: pos.x, z: pos.z });
+  const ev: SoundEvent = { id: sid++, kind: kind as SoundKind, pos, loudness, time: world.time, source, sourceId: source === 'hunter' ? 'auditor' : source, roomId: room ? room.id : null, ...extra };
+  if (!ev.material && room) ev.material = room.acoustics.floor;
+  return { type: 'sound', tick: world.tick, sound: ev };
+}
+function placeHunter(world: World, x: number, z: number, facing = 0, mode?: HunterMode): SimEvent[] {
+  const h = world.hunters[0]!;
+  const out: SimEvent[] = [];
+  const vx = x - h.pos.x, vz = z - h.pos.z;
+  h.vel = { x: vx * FPS, z: vz * FPS };
+  h.prevPos = { ...h.pos };
+  h.pos = { x, z };
+  h.facing = facing; h.prevFacing = facing;
+  h.roomId = roomAt(world.level, h.pos)?.id ?? null;
+  if (mode && mode !== h.mode) { out.push({ type: 'hunter-mode', tick: world.tick, hunterId: h.id, from: h.mode, to: mode }); h.mode = mode; }
+  return out;
+}
+/** teleport the player to the nearest free spot around (x, z) */
+function place(world: World, x: number, z: number, yaw: number): void {
+  for (let r = 0; r < 4; r += 0.25) for (let a = 0; a < 8; a++) {
+    if (teleportPlayer(world, x + r * Math.cos(a * Math.PI / 4), z + r * Math.sin(a * Math.PI / 4), yaw)) return;
+    if (r === 0) break;
+  }
+  throw new Error(`cannot place the player near ${x},${z}`);
+}
+function openDoor(world: World, id: string, open = true): void {
+  const d = world.doors.find((x) => x.doorwayId === id);
+  if (d) { d.open = open; d.openAmount = open ? 1 : 0; d.locked = false; world.doorsVersion++; }
+}
+const at = (t: number, c: SceneCtx): boolean => c.k === Math.round(t * FPS);
+const every = (period: number, c: SceneCtx, from = 0, to = Infinity): boolean => c.t >= from && c.t < to && c.k % Math.max(1, Math.round(period * FPS)) === 0;
+const stepLoud = (speed: number, mat: string): number => 60 + 10 * Math.log10(Math.max(0.3, speed) / 1.5) + (mat === 'water' ? 10 : mat === 'grate' ? 5 : 0);
+const CLEAN: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false };
+
+// ------------------------------------------------------------------ scenes
+const GUN_ROOMS: Array<[string, number, number, number]> = [
+  // room, x, z, yaw
+  ['anechoic', 32, 41, 0],
+  ['records', 15, 15, 0],
+  ['spine', 30, 27.5, Math.PI / 2],
+  ['flooded_hall', 50, 46, 0],
+  ['machine_hall', 61, 22, 0],
+];
+function gunScene(room: string, x: number, z: number, yaw: number, night = false): Scene {
+  return {
+    dur: 3.6, layers: CLEAN, settings: { dynamicRange: night ? 'night' : 'full' },
+    setup(w) { place(w, x, z, yaw); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { if (at(0.3, c)) { c.mark('shot'); return { input: { fire: true } }; } if (at(0.2, c)) c.probe('room', [room, c.world.player.roomId]); },
+  };
+}
+
+const SCENES: Record<string, () => Scene> = {
+  ...Object.fromEntries(GUN_ROOMS.map(([r, x, z, y]) => [`gun-${r}`, () => gunScene(r, x, z, y)])),
+  'gun-records-night': () => gunScene('records', 15, 15, 0, true),
+
+  /** footsteps on each material, walk / run / crouch, then one shot (loudness ratio) */
+  footsteps: () => {
+    const legs: Array<[string, number, number, number]> = [['lobby', 5, 32, 0], ['mess', 12, 25.2, -Math.PI / 2], ['machine_hall', 53, 14, -Math.PI / 2], ['flooded_hall', 45, 52, -Math.PI / 2]];
+    return {
+      dur: 18.5, layers: { ambience: false, score: false, presence: false, body: true },
+      setup(w) { teleportHunter(w, 1.5, 27.5); },
+      frame(c) {
+        const leg = Math.floor(c.t / 4.2), lt = c.t - leg * 4.2;
+        if (leg < 4) {
+          if (Math.abs(lt) < 1e-6 || c.k === Math.round(leg * 4.2 * FPS)) { const [, x, z, y] = legs[leg]!; place(c.world, x, z, y); c.mark('leg:' + legs[leg]![0]); c.world.player.stamina = 1; }
+          if (lt < 1.8) return { input: { moveZ: 1 } };
+          if (lt < 2.9) return { input: { moveZ: 1, run: true } };
+          if (lt < 4.0) return { input: { moveZ: 1, crouch: true } };
+          return { input: {} };
+        }
+        if (at(17.2, c)) { c.mark('shot'); return { input: { fire: true } }; }
+        return { input: {} };
+      },
+    };
+  },
+
+  /** the Auditor circles the listener at 6 m, clicking: check ILD vs azimuth */
+  'click-circle': () => ({
+    dur: 13, layers: CLEAN,
+    setup(w) { place(w, 61, 19.5, 0); placeHunter(w, 61, 13.5, 0, 'investigate'); },
+    frame(c) {
+      const ang = (c.t / 12) * Math.PI * 2; // starts north (ahead), goes clockwise from above: east (right) first
+      const hx = 61 + 6 * Math.sin(ang), hz = 19.5 - 6 * Math.cos(ang);
+      const ev = placeHunter(c.world, hx, hz, 0);
+      if (c.t < 12.2 && every(0.4, c, 0.2)) {
+        c.probe('click', { t: c.t, az: Math.sin(ang) });
+        ev.push(sound(c.world, 'hunter-click', { x: hx, y: 2.2, z: hz }, 74, 'hunter'));
+      }
+      return { events: ev };
+    },
+  }),
+
+  /** the Auditor approaches the galley door from inside the galley; listener in the Spine */
+  ...Object.fromEntries((['closed', 'open'] as const).map((state) => [`door-${state}`, (): Scene => ({
+    dur: 8, layers: CLEAN,
+    setup(w) { place(w, 26, 28, 0); placeHunter(w, 26, 20.2, Math.PI, 'investigate'); openDoor(w, 'd_mess_galley', false); openDoor(w, 'd_galley_spine', state === 'open'); },
+    frame(c) {
+      const z = 20.2 + Math.min(1, c.t / 7) * 4.6;
+      const ev = placeHunter(c.world, 26, z, Math.PI);
+      if (every(0.62, c, 0.1, 7.5)) ev.push(sound(c.world, 'hunter-step', { x: 26, y: 0, z }, stepLoud(1.2, 'tile'), 'hunter'));
+      if (every(0.8, c, 0.35, 7.5)) ev.push(sound(c.world, 'hunter-click', { x: 26, y: 2.2, z }, 74, 'hunter'));
+      if (at(0.05, c)) c.probe('door', c.world.doors.find((d) => d.doorwayId === 'd_galley_spine')?.open);
+      return { events: ev };
+    },
+  })])),
+
+  /** walking from the antechamber into the anechoic chamber, then standing, then crouching still */
+  anechoic: () => ({
+    dur: 18, layers: { score: false, presence: false },
+    setup(w) { openDoor(w, 'd_ante_anechoic'); place(w, 32, 31, Math.PI); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      if (at(0.1, c)) c.mark('ante');
+      if (c.t < 1.5) return { input: {} };
+      if (c.t < 7.0) return { input: { moveZ: c.world.player.pos.z < 40 ? 1 : 0 } };
+      if (at(7.0, c)) c.mark('inside');
+      if (c.t > 11) return { input: { crouch: true } };
+      return { input: {} };
+    },
+  }),
+
+  'anechoic-nobody': () => ({ ...SCENES['anechoic']!(), layers: { score: false, presence: false, body: false } }),
+
+  /** full charge sequence from behind: stalk with quickening clicks, shriek, near-silence, pounding charge, wind-up, strike, death */
+  charge: () => {
+    const P = { x: 40, z: 27.5 };
+    let hx = 55;
+    return {
+      dur: 15, layers: { presence: true, score: true, body: true, ambience: true },
+      setup(w) { place(w, P.x, P.z, Math.PI / 2); placeHunter(w, 55, 27.6, Math.PI / 2, 'roam'); },
+      frame(c) {
+        const ev: SimEvent[] = [];
+        const w = c.world;
+        let speed: number;
+        if (c.t < 6.5) {
+          if (at(1.0, c)) ev.push(...placeHunter(w, hx, 27.6, Math.PI / 2, 'stalk'));
+          speed = c.t > 1 ? 0.8 : 0;
+          hx -= speed / FPS;
+          // clicks quicken as it grows confident
+          const period = 1.2 - 0.13 * c.t;
+          if (c.t > 0.5 && every(Math.max(0.35, period), c)) ev.push(sound(w, 'hunter-click', { x: hx, y: 2.2, z: 27.6 }, 74, 'hunter'));
+          if (c.t > 1 && every(1.3 / 0.8 / 2, c)) ev.push(sound(w, 'hunter-step', { x: hx, y: 0, z: 27.6 }, stepLoud(0.8, 'concrete'), 'hunter'));
+          if (at(4.5, c)) ev.push(...placeHunter(w, hx, 27.6, Math.PI / 2), sound(w, 'hunter-breath', { x: hx, y: 2.2, z: 27.6 }, 44, 'hunter'));
+        } else if (c.t < 7.6) {
+          // it stops. it listens. (felt absence) then the shriek
+          if (at(6.5, c)) { c.mark('listen'); ev.push({ type: 'hunter-listening', tick: w.tick } as unknown as SimEvent); }
+          if (at(7.3, c)) { c.mark('shriek'); ev.push(...placeHunter(w, hx, 27.6, Math.PI / 2, 'charge'), sound(w, 'hunter-shriek', { x: hx, y: 2.2, z: 27.6 }, 108, 'hunter')); }
+        } else if (hx > P.x + 1.0) {
+          speed = c.t < 10.0 ? 0 : 6; // the near-silence after the shriek, then it comes
+          hx = Math.max(P.x + 1.0, hx - speed / FPS);
+          if (speed > 0 && every(1.3 / 6 * 2, c)) ev.push(sound(w, 'hunter-step', { x: hx, y: 0, z: 27.6 }, stepLoud(6, 'concrete'), 'hunter'));
+          if (at(10.0, c)) c.mark('charge-run');
+        }
+        ev.push(...placeHunter(w, hx, 27.6, Math.PI / 2));
+        return { events: ev };
+      },
+    };
+  },
+
+  /** reload: two shots, dry fire on an empty magazine, full reload */
+  reload: () => ({
+    dur: 9, layers: { score: false, presence: false },
+    setup(w) { place(w, 15, 15, 0); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      if (at(0.5, c)) return { input: { fire: true } };
+      if (at(1.3, c)) return { input: { fire: true } };
+      if (at(2.6, c)) { c.world.player.weapon.mag = 0; c.mark('dry'); return { input: { fire: true } }; }
+      if (at(3.3, c)) return { input: { fire: true } };
+      if (at(4.2, c)) { c.mark('reload'); return { input: { reload: true } }; }
+      return { input: {} };
+    },
+  }),
+
+  /** world: relay clunk then hum; the player walks away from it; doors around */
+  world: () => ({
+    dur: 14, layers: { score: false, presence: false, body: false },
+    setup(w) { place(w, 67.5, 15.5, Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      const w = c.world;
+      const ev: SimEvent[] = [];
+      if (at(0.5, c)) { const r = w.relays.find((x) => x.id === 'relay_east')!; r.thrown = true; r.thrownAt = w.time; ev.push(sound(w, 'relay-clunk', { x: 69.55, y: 1.4, z: 14.5 }, 112, 'world')); c.mark('relay'); }
+      const input = c.t > 3 && c.t < 7.5 ? { moveZ: 1 } : {};
+      const door = { x: 52, y: 1.1, z: 17 };
+      if (at(8.0, c)) ev.push(sound(w, 'door-open', door, 56, 'world'));
+      if (at(9.5, c)) ev.push(sound(w, 'door-close', door, 58, 'world'));
+      if (at(11.0, c)) ev.push(sound(w, 'door-locked', door, 54, 'world'));
+      if (at(12.3, c)) ev.push(sound(w, 'door-bash', door, 92, 'hunter'));
+      if (at(13.0, c)) ev.push(sound(w, 'some-future-kind', door, 70, 'world')); // unknown kind must not throw
+      return { input, events: ev };
+    },
+  }),
+};
+
+// the charge scene needs explicit wind-up / strike / death at fixed times (once the hunter has arrived)
+const chargeTail = (c: SceneCtx): SimEvent[] => {
+  const w = c.world, h = w.hunters[0]!;
+  const out: SimEvent[] = [];
+  if (at(11.8, c)) { out.push({ type: 'hunter-attack-windup', tick: w.tick, hunterId: h.id }, ...placeHunter(w, h.pos.x, h.pos.z, Math.PI / 2, 'attack')); c.mark('windup'); }
+  if (at(12.4, c)) { out.push(sound(w, 'hunter-strike', { x: h.pos.x, y: 1.4, z: h.pos.z }, 90, 'hunter'), { type: 'player-death', tick: w.tick, by: h.id }); c.mark('strike'); }
+  return out;
+};
+
+// ------------------------------------------------------------------ runner
+export interface RenderResult { name: string; sampleRate: number; L: string; R: string; marks: Array<[string, number]>; probes: Array<[string, unknown]>; debug: unknown[]; errors: string[]; voicesEnd: { voices: number; headVoices: number; peak: number } }
+
+function b64(x: Float32Array): string {
+  const u8 = new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, Array.from(u8.subarray(i, i + 0x8000)));
+  return btoa(s);
+}
+
+async function render(name: string): Promise<RenderResult> {
+  const make = SCENES[name];
+  if (!make) throw new Error('unknown scene ' + name);
+  const scene = make();
+  const frames = Math.round(scene.dur * FPS);
+  const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(scene.dur * SR), sampleRate: SR });
+  const audio = createMuzzleAudio({ context: ctx, seed: 1234, layers: scene.layers, exposeDebug: false });
+  const world = createWorld({ seed: 7, brain: idleBrain });
+  scene.setup(world);
+  audio.setSettings({ masterVolume: 0.8, mouseSensitivity: 1, reducedFlash: false, fov: 75, ...(scene.settings ?? {}) } as never);
+  audio.prepare(world);
+  const marks: Array<[string, number]> = [], probes: Array<[string, unknown]> = [], debug: unknown[] = [], errors: string[] = [];
+  const sctx: SceneCtx = { world, audio, t: 0, k: 0, mark: (l) => marks.push([l, sctx.t]), probe: (k, v) => probes.push([k, v]) };
+  // chained: each frame schedules the next suspend before resuming (more robust than hundreds of suspends up front)
+  const frame = (k: number): void => {
+    void ctx.suspend(k / FPS).then(() => {
+      try {
+        sctx.k = k; sctx.t = k / FPS;
+        const out = scene.frame(sctx) ?? {};
+        // the scene scripts the hunter: keep the sim from integrating/stepping it on its own
+        const h = world.hunters[0]!;
+        const keep = { pos: { ...h.pos }, prevPos: { ...h.prevPos }, vel: { ...h.vel }, facing: h.facing, roomId: h.roomId, mode: h.mode };
+        const evs = (world.phase === 'playing' ? step(world, makeInput(out.input ?? {})) : []).filter((e) => !(e.type === 'sound' && e.sound.source === 'hunter') && e.type !== 'hunter-mode');
+        Object.assign(h, keep);
+        const extra = [...(out.events ?? []), ...(name === 'charge' ? chargeTail(sctx) : [])];
+        audio.update(world, [...evs, ...extra]);
+        if (k % 30 === 0) { const d = audio.getDebugInfo(); debug.push({ t: sctx.t, ...d, last: d.last.slice(-2) }); }
+      } catch (e) { errors.push(String((e as Error).stack ?? e)); }
+      if (k + 1 < frames) frame(k + 1);
+      void ctx.resume();
+    });
+  };
+  frame(0);
+  const buf = await ctx.startRendering();
+  const d = audio.getDebugInfo();
+  return {
+    name, sampleRate: SR, L: b64(buf.getChannelData(0)), R: b64(buf.getChannelData(1)), marks, probes, debug, errors,
+    voicesEnd: { voices: d.voices, headVoices: d.headVoices, peak: d.peakVoices },
+  };
+}
+
+(window as unknown as { __harness: unknown }).__harness = { render, scenes: Object.keys(SCENES) };

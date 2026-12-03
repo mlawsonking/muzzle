@@ -1,0 +1,841 @@
+{
+ "generated": "2026-12-03T08:43:21.063Z",
+ "scenes": {
+  "gun-anechoic": {
+   "seconds": 3.6,
+   "peakDbfs": -2.34,
+   "renderMs": 3643,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0,
+   "tail40": 0.23
+  },
+  "gun-records": {
+   "seconds": 3.6,
+   "peakDbfs": -2.29,
+   "renderMs": 3564,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0,
+   "tail40": 0.28
+  },
+  "gun-spine": {
+   "seconds": 3.6,
+   "peakDbfs": -2.3,
+   "renderMs": 3453,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0,
+   "tail40": 0.63
+  },
+  "gun-flooded_hall": {
+   "seconds": 3.6,
+   "peakDbfs": -2.39,
+   "renderMs": 4048,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0,
+   "tail40": 1.34
+  },
+  "gun-machine_hall": {
+   "seconds": 3.6,
+   "peakDbfs": -2.44,
+   "renderMs": 3565,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0,
+   "tail40": 1.58
+  },
+  "gun-records-night": {
+   "seconds": 3.6,
+   "peakDbfs": -7.96,
+   "renderMs": 3737,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "shot",
+     0.3
+    ]
+   ],
+   "errors": 0
+  },
+  "footsteps": {
+   "seconds": 18.5,
+   "peakDbfs": -2.32,
+   "renderMs": 5919,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "leg:lobby",
+     0
+    ],
+    [
+     "leg:mess",
+     4.2
+    ],
+    [
+     "leg:machine_hall",
+     8.4
+    ],
+    [
+     "leg:flooded_hall",
+     12.6
+    ],
+    [
+     "shot",
+     17.2
+    ]
+   ],
+   "errors": 0,
+   "gunToStepPeakDb": 35.8,
+   "gunToStepRmsDb": 40.8
+  },
+  "click-circle": {
+   "seconds": 13,
+   "peakDbfs": -29.81,
+   "renderMs": 4941,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [],
+   "errors": 0,
+   "ild": {
+    "corr": 0.949,
+    "maxAbsDb": 10.1,
+    "sideAgree": "24/24",
+    "samples": [
+     [
+      0.21,
+      3.9
+     ],
+     [
+      0.41,
+      3.7
+     ],
+     [
+      0.59,
+      8
+     ],
+     [
+      0.74,
+      4.7
+     ],
+     [
+      0.87,
+      10.1
+     ],
+     [
+      0.95,
+      8.1
+     ],
+     [
+      0.99,
+      8.3
+     ],
+     [
+      0.99,
+      7.5
+     ],
+     [
+      0.95,
+      8.7
+     ],
+     [
+      0.87,
+      3.8
+     ],
+     [
+      0.74,
+      9.4
+     ],
+     [
+      0.59,
+      5
+     ],
+     [
+      0.41,
+      4.2
+     ],
+     [
+      0.21,
+      2.5
+     ],
+     [
+      0,
+      0.7
+     ],
+     [
+      -0.21,
+      0.6
+     ],
+     [
+      -0.41,
+      -1.5
+     ],
+     [
+      -0.59,
+      -3.1
+     ],
+     [
+      -0.74,
+      -6.1
+     ],
+     [
+      -0.87,
+      -3.2
+     ],
+     [
+      -0.95,
+      -6.1
+     ],
+     [
+      -0.99,
+      -8.9
+     ],
+     [
+      -0.99,
+      -6.8
+     ],
+     [
+      -0.95,
+      -9.9
+     ],
+     [
+      -0.87,
+      -7.7
+     ],
+     [
+      -0.74,
+      -7.6
+     ],
+     [
+      -0.59,
+      -8.3
+     ],
+     [
+      -0.41,
+      -5.6
+     ],
+     [
+      -0.21,
+      -4.8
+     ],
+     [
+      0,
+      -2.1
+     ]
+    ]
+   }
+  },
+  "door-closed": {
+   "seconds": 8,
+   "peakDbfs": -46.15,
+   "renderMs": 4336,
+   "voicesEnd": {
+    "voices": 1,
+    "headVoices": 0,
+    "peak": 3
+   },
+   "marks": [],
+   "errors": 0,
+   "hfShare": 0.0022
+  },
+  "door-open": {
+   "seconds": 8,
+   "peakDbfs": -32.79,
+   "renderMs": 4464,
+   "voicesEnd": {
+    "voices": 1,
+    "headVoices": 0,
+    "peak": 3
+   },
+   "marks": [],
+   "errors": 0,
+   "hfShare": 0.0297
+  },
+  "anechoic": {
+   "seconds": 18,
+   "peakDbfs": -31.9,
+   "renderMs": 4454,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 0
+   },
+   "marks": [
+    [
+     "ante",
+     0.1
+    ],
+    [
+     "inside",
+     7
+    ]
+   ],
+   "errors": 0,
+   "medianDb": {
+    "outside": -58.6,
+    "inside": -59.6
+   },
+   "worldFloorDb": {
+    "outside": -58.6,
+    "inside": -146.8
+   }
+  },
+  "anechoic-nobody": {
+   "seconds": 18,
+   "peakDbfs": -43.96,
+   "renderMs": 4154,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [
+    [
+     "ante",
+     0.1
+    ],
+    [
+     "inside",
+     7
+    ]
+   ],
+   "errors": 0
+  },
+  "charge": {
+   "seconds": 15,
+   "peakDbfs": -8.56,
+   "renderMs": 4728,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 1,
+    "peak": 3
+   },
+   "marks": [
+    [
+     "listen",
+     6.5
+    ],
+    [
+     "shriek",
+     7.3
+    ],
+    [
+     "charge-run",
+     10
+    ],
+    [
+     "windup",
+     11.8
+    ],
+    [
+     "strike",
+     12.4
+    ]
+   ],
+   "errors": 0,
+   "levels": {
+    "stalkFloorDb": -53.3,
+    "chargeFloorDb": -62.2,
+    "deathCutP90": -200
+   }
+  },
+  "reload": {
+   "seconds": 9,
+   "peakDbfs": -2.14,
+   "renderMs": 3906,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 1,
+    "peak": 3
+   },
+   "marks": [
+    [
+     "dry",
+     2.6
+    ],
+    [
+     "reload",
+     4.2
+    ]
+   ],
+   "errors": 0
+  },
+  "world": {
+   "seconds": 14,
+   "peakDbfs": -4.46,
+   "renderMs": 5399,
+   "voicesEnd": {
+    "voices": 1,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "relay",
+     0.5
+    ]
+   ],
+   "errors": 0
+  }
+ },
+ "checks": [
+  {
+   "ok": true,
+   "msg": "gun-anechoic: peak below 0 dBFS (and not silent)",
+   "value": -2.34
+  },
+  {
+   "ok": true,
+   "msg": "gun-anechoic: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-anechoic: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-records: peak below 0 dBFS (and not silent)",
+   "value": -2.29
+  },
+  {
+   "ok": true,
+   "msg": "gun-records: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-records: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-spine: peak below 0 dBFS (and not silent)",
+   "value": -2.3
+  },
+  {
+   "ok": true,
+   "msg": "gun-spine: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-spine: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-flooded_hall: peak below 0 dBFS (and not silent)",
+   "value": -2.39
+  },
+  {
+   "ok": true,
+   "msg": "gun-flooded_hall: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-flooded_hall: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-machine_hall: peak below 0 dBFS (and not silent)",
+   "value": -2.44
+  },
+  {
+   "ok": true,
+   "msg": "gun-machine_hall: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-machine_hall: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-records-night: peak below 0 dBFS (and not silent)",
+   "value": -7.96
+  },
+  {
+   "ok": true,
+   "msg": "gun-records-night: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "gun-records-night: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "footsteps: peak below 0 dBFS (and not silent)",
+   "value": -2.32
+  },
+  {
+   "ok": true,
+   "msg": "footsteps: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "footsteps: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "click-circle: peak below 0 dBFS (and not silent)",
+   "value": -29.81
+  },
+  {
+   "ok": true,
+   "msg": "click-circle: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "click-circle: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "door-closed: peak below 0 dBFS (and not silent)",
+   "value": -46.15
+  },
+  {
+   "ok": true,
+   "msg": "door-closed: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "door-closed: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "door-open: peak below 0 dBFS (and not silent)",
+   "value": -32.79
+  },
+  {
+   "ok": true,
+   "msg": "door-open: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "door-open: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "anechoic: peak below 0 dBFS (and not silent)",
+   "value": -31.9
+  },
+  {
+   "ok": true,
+   "msg": "anechoic: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "anechoic: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "anechoic-nobody: peak below 0 dBFS (and not silent)",
+   "value": -43.96
+  },
+  {
+   "ok": true,
+   "msg": "anechoic-nobody: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "anechoic-nobody: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "charge: peak below 0 dBFS (and not silent)",
+   "value": -8.56
+  },
+  {
+   "ok": true,
+   "msg": "charge: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "charge: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "reload: peak below 0 dBFS (and not silent)",
+   "value": -2.14
+  },
+  {
+   "ok": true,
+   "msg": "reload: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "reload: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "world: peak below 0 dBFS (and not silent)",
+   "value": -4.46
+  },
+  {
+   "ok": true,
+   "msg": "world: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "world: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "gun-anechoic: voices return to 0 after the shot (no leak)",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "gun-anechoic: the shot was fired in the intended room",
+   "value": [
+    "anechoic",
+    "anechoic"
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "gun-records: voices return to 0 after the shot (no leak)",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "gun-records: the shot was fired in the intended room",
+   "value": [
+    "records",
+    "records"
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "gun-spine: voices return to 0 after the shot (no leak)",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "gun-spine: the shot was fired in the intended room",
+   "value": [
+    "spine",
+    "spine"
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "gun-flooded_hall: voices return to 0 after the shot (no leak)",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "gun-flooded_hall: the shot was fired in the intended room",
+   "value": [
+    "flooded_hall",
+    "flooded_hall"
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "gun-machine_hall: voices return to 0 after the shot (no leak)",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "gun-machine_hall: the shot was fired in the intended room",
+   "value": [
+    "machine_hall",
+    "machine_hall"
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "gunshot -40 dB tail: anechoic(~dry) < small tiled < spine < machine hall",
+   "value": {
+    "anechoic": 0.23,
+    "records": 0.28,
+    "spine": 0.63,
+    "flooded_hall": 1.34,
+    "machine_hall": 1.58
+   }
+  },
+  {
+   "ok": true,
+   "msg": "night dynamic range: gunshot peak at least 4 dB lower",
+   "value": {
+    "full": -2.3,
+    "night": -8
+   }
+  },
+  {
+   "ok": true,
+   "msg": "own gunshot vs own walking footstep (concrete) peak ratio within 24..44 dB",
+   "value": 35.8
+  },
+  {
+   "ok": true,
+   "msg": "gunshot vs footstep short-term loudness (100 ms RMS) > 24 dB",
+   "value": 40.8
+  },
+  {
+   "ok": true,
+   "msg": "ILD (R-L dB) correlates with sin(azimuth) while circling at 6 m",
+   "value": 0.949
+  },
+  {
+   "ok": true,
+   "msg": "louder ear matches the side of the hunter (|sin az| > 0.3)",
+   "value": "24/24"
+  },
+  {
+   "ok": true,
+   "msg": "occluded (closed door) has clearly less >3 kHz energy share than open",
+   "value": {
+    "closed": 0.0022,
+    "open": 0.0297
+   }
+  },
+  {
+   "ok": true,
+   "msg": "occluded is quieter overall",
+   "value": {
+    "closed": -65.1,
+    "open": -53.4
+   }
+  },
+  {
+   "ok": true,
+   "msg": "anechoic: world noise floor (body layer off) drops > 15 dB inside the chamber",
+   "value": {
+    "outside": -58.6,
+    "inside": -146.8
+   }
+  },
+  {
+   "ok": true,
+   "msg": "charge: hard cut to silence after the strike (before the sting)",
+   "value": -200
+  },
+  {
+   "ok": true,
+   "msg": "charge: near-silence after the shriek: median 50 ms RMS < -58 dBFS and > 6 dB below the stalk",
+   "value": {
+    "stalk": -53.3,
+    "charge": -62.2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "charge: voice count bounded (max 6)",
+   "value": 6
+  },
+  {
+   "ok": true,
+   "msg": "anechoic: voice count bounded (max 4)",
+   "value": 4
+  },
+  {
+   "ok": true,
+   "msg": "footsteps: voice count bounded (max 7)",
+   "value": 7
+  },
+  {
+   "ok": true,
+   "msg": "reload: voice count bounded (max 7)",
+   "value": 7
+  },
+  {
+   "ok": true,
+   "msg": "world: voice count bounded (max 2)",
+   "value": 2
+  },
+  {
+   "ok": true,
+   "msg": "no console errors/warnings in the harness page",
+   "value": []
+  }
+ ]
+}

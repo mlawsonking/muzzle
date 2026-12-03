@@ -1,0 +1,275 @@
+/**
+ * Offline audio verification. Bundles scripts/audio-harness.ts (the REAL engine + sim) with
+ * esbuild, renders scripted scenes in headless Chromium through an OfflineAudioContext, writes
+ * stereo WAVs and spectrogram PNGs to docs/audio/, analyses them and asserts:
+ *   no clipping / no NaN, gunshot-to-footstep ratio band, ILD tracks azimuth, occlusion removes
+ *   HF, reverb tail ordering anechoic < small < spine < machine hall, anechoic noise-floor drop,
+ *   night mode quieter, no voice leak.
+ * Usage: node scripts/audio-render.cjs [--no-files] [scene ...]
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const esbuild = require('esbuild');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const OUT = path.join(ROOT, 'docs', 'audio');
+const args = process.argv.slice(2);
+const NO_FILES = args.includes('--no-files');
+const only = args.filter((a) => !a.startsWith('--'));
+
+// ------------------------------------------------------------------ dsp helpers
+function decode(b64) { const b = Buffer.from(b64, 'base64'); return new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4); }
+const db = (x) => 10 * Math.log10(Math.max(x, 1e-20));
+function peakOf(...chs) { let m = 0; for (const c of chs) for (let i = 0; i < c.length; i++) { const v = Math.abs(c[i]); if (v > m) m = v; } return m; }
+function hasNaN(...chs) { for (const c of chs) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) return true; return false; }
+function energy(c, a, b) { let s = 0; for (let i = Math.max(0, a); i < Math.min(c.length, b); i++) s += c[i] * c[i]; return s; }
+function maxAbs(c, a, b) { let m = 0; for (let i = Math.max(0, a); i < Math.min(c.length, b); i++) { const v = Math.abs(c[i]); if (v > m) m = v; } return m; }
+function biquadLP(x, sr, f, q = 0.707) {
+  const w = 2 * Math.PI * f / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+  const a0 = 1 + al, b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;
+  const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+  return y;
+}
+function biquadHP(x, sr, f, q = 0.707) {
+  const w = 2 * Math.PI * f / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+  const a0 = 1 + al, b0 = (1 + cw) / 2 / a0, b1 = -(1 + cw) / a0, b2 = b0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;
+  const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+  return y;
+}
+/** time from the energy maximum (10 ms windows) until it stays below `drop` dB under it, within [a,b) */
+function decayAfter(L0, R0, sr, a, b, drop = 40) {
+  // measured in the 300 Hz..3 kHz band (like RT measurements; also keeps the post-shot tinnitus out)
+  const band = (x) => biquadLP(biquadLP(biquadHP(x, sr, 300), sr, 2500), sr, 2500);
+  const L = band(L0), R = band(R0);
+  const win = Math.floor(sr * 0.01); const env = [];
+  for (let i = a; i + win <= b; i += win) env.push(energy(L, i, i + win) + energy(R, i, i + win));
+  let mi = 0; for (let k = 1; k < env.length; k++) if (env[k] > env[mi]) mi = k;
+  const lim = env[mi] * Math.pow(10, -drop / 10); let last = mi;
+  for (let k = mi; k < env.length; k++) if (env[k] > lim) last = k;
+  return (last - mi) * 0.01;
+}
+function windowRmsDb(L, R, sr, a, b, win = 0.05) {
+  const n = Math.floor(sr * win), out = [];
+  for (let i = Math.floor(a * sr); i + n <= Math.floor(b * sr); i += n) out.push(db((energy(L, i, i + n) + energy(R, i, i + n)) / (2 * n)));
+  return out;
+}
+const pct = (arr, p) => { const s = [...arr].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+function corr(a, b) { const n = a.length, ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n; let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; } return sab / Math.sqrt(saa * sbb); }
+
+// ------------------------------------------------------------------ files
+function writeWav(file, L, R, sr) {
+  const n = L.length, buf = Buffer.alloc(44 + n * 4);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 4, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(2, 22); buf.writeUInt32LE(sr, 24);
+  buf.writeUInt32LE(sr * 4, 28); buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) {
+    buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(L[i] * 32767))), 44 + i * 4);
+    buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(R[i] * 32767))), 46 + i * 4);
+  }
+  fs.writeFileSync(file, buf);
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function chunk(type, data) { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); }
+function writePng(file, w, h, rgb) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; rgb.copy(raw, y * (w * 3 + 1) + 1, y * w * 3, (y + 1) * w * 3); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]));
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2; const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr; re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } }
+  }
+}
+const STOPS = [[0, 0, 0, 4], [0.25, 60, 10, 100], [0.5, 180, 50, 90], [0.75, 245, 130, 20], [1, 252, 250, 160]];
+function cmap(v) { v = Math.max(0, Math.min(1, v)); for (let i = 1; i < STOPS.length; i++) if (v <= STOPS[i][0]) { const a = STOPS[i - 1], b = STOPS[i], t = (v - a[0]) / (b[0] - a[0]); return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]; } return [252, 250, 160]; }
+/** log-frequency spectrogram (30 Hz .. 20 kHz), 0..-90 dBFS, with faint lines at 100 Hz, 1 kHz, 10 kHz */
+function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
+  const a = Math.floor(t0 * sr), b = Math.floor(t1 * sr), hop = Math.max(1, Math.floor((b - a) / W));
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  // normalised to the loudest bin in the image, 80 dB range
+  const rgb = Buffer.alloc(W * H * 3); const cols = [];
+  let top = 1e-12;
+  for (let x = 0; x < W; x++) {
+    const re = new Float64Array(N), im = new Float64Array(N); const c = a + x * hop - N / 2;
+    for (let i = 0; i < N; i++) { const j = c + i; re[i] = j >= 0 && j < L.length ? 0.5 * (L[j] + R[j]) * win[i] : 0; }
+    fft(re, im);
+    const col = new Float64Array(H);
+    for (let y = 0; y < H; y++) { const f = 30 * Math.pow(20000 / 30, (H - 1 - y) / (H - 1)); const k = Math.min(N / 2 - 1, Math.round(f / (sr / N))); col[y] = Math.hypot(re[k], im[k]); if (col[y] > top) top = col[y]; }
+    cols.push(col);
+  }
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) {
+      const v = (20 * Math.log10(cols[x][y] / top + 1e-12) + 80) / 80;
+      let [r, g, bb] = cmap(v);
+      if ([100, 1000, 10000].some((lf) => Math.abs(y - (H - 1) * (1 - Math.log(lf / 30) / Math.log(20000 / 30))) < 0.5)) { r = r * 0.6 + 40; g = g * 0.6 + 40; bb = bb * 0.6 + 40; }
+      const o = (y * W + x) * 3; rgb[o] = r; rgb[o + 1] = g; rgb[o + 2] = bb;
+    }
+  }
+  writePng(file, W, H, rgb);
+}
+
+// ------------------------------------------------------------------ main
+(async () => {
+  const bundle = await esbuild.build({ entryPoints: [path.join(__dirname, 'audio-harness.ts')], bundle: true, format: 'iife', write: false, target: 'es2022', logLevel: 'silent' });
+  const code = bundle.outputFiles[0].text;
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const consoleErrors = [];
+  const newPage = async () => {
+    const page = await browser.newPage();
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text()); });
+    page.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await page.setContent('<!doctype html><html><body></body></html>');
+    await page.addScriptTag({ content: code });
+    return page;
+  };
+  const p0 = await newPage();
+  const all = await p0.evaluate(() => window.__harness.scenes);
+  await p0.close();
+  const scenes = only.length ? all.filter((s) => only.includes(s)) : all;
+  const R = {};
+  for (const name of scenes) {
+    const t0 = Date.now();
+    let r = null;
+    for (let attempt = 0; attempt < 3 && !r; attempt++) {
+      const page = await newPage(); // fresh page per scene: each engine synthesises ~70 MB of buffers
+      r = await Promise.race([page.evaluate((n) => window.__harness.render(n), name), new Promise((res) => setTimeout(() => res(null), 90000))]);
+      await page.close().catch(() => {});
+      if (!r) console.log(`   ${name}: offline render stalled, retrying`);
+    }
+    if (!r) throw new Error('scene failed to render: ' + name);
+    r.Ld = decode(r.L); r.Rd = decode(r.R); delete r.L; delete r.R;
+    r.ms = Date.now() - t0;
+    R[name] = r;
+    console.log(`rendered ${name.padEnd(20)} ${(r.Ld.length / r.sampleRate).toFixed(1)} s in ${r.ms} ms  peak ${(20 * Math.log10(peakOf(r.Ld, r.Rd) + 1e-12)).toFixed(1)} dBFS  voices@end ${r.voicesEnd.voices}/${r.voicesEnd.headVoices} peak ${r.voicesEnd.peak}${r.errors.length ? '  ERRORS ' + r.errors.length : ''}`);
+    for (const e of r.errors.slice(0, 3)) console.log('   ' + e.split('\n').slice(0, 3).join(' | '));
+    if (args.includes('--dump')) for (const d of r.debug) console.log('   ', JSON.stringify(d));
+    if (r.probes.length && args.includes('--probes')) console.log('    probes', JSON.stringify(r.probes.slice(0, 6)));
+  }
+  await browser.close();
+
+  // ------------------------------------------------------------ analysis
+  const report = { generated: new Date().toISOString(), scenes: {}, checks: [] };
+  let failed = 0;
+  const check = (ok, msg, value) => { report.checks.push({ ok: !!ok, msg, value }); console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}${value !== undefined ? '  = ' + JSON.stringify(value) : ''}`); if (!ok) failed++; };
+  const sr = 44100;
+  for (const [name, r] of Object.entries(R)) {
+    const pk = 20 * Math.log10(peakOf(r.Ld, r.Rd) + 1e-12);
+    report.scenes[name] = { seconds: r.Ld.length / r.sampleRate, peakDbfs: +pk.toFixed(2), renderMs: r.ms, voicesEnd: r.voicesEnd, marks: r.marks, errors: r.errors.length };
+    check(pk < 0 && pk > -60, `${name}: peak below 0 dBFS (and not silent)`, +pk.toFixed(2));
+    check(!hasNaN(r.Ld, r.Rd), `${name}: no NaN/Inf samples`);
+    check(r.errors.length === 0, `${name}: no engine exceptions`, r.errors.length);
+  }
+  const tails = {};
+  for (const room of ['anechoic', 'records', 'spine', 'flooded_hall', 'machine_hall']) {
+    const r = R['gun-' + room]; if (!r) continue;
+    tails[room] = +decayAfter(r.Ld, r.Rd, sr, Math.floor(0.28 * sr), r.Ld.length, 40).toFixed(2);
+    check(r.voicesEnd.voices === 0 && r.voicesEnd.headVoices === 0, `gun-${room}: voices return to 0 after the shot (no leak)`, r.voicesEnd);
+    report.scenes['gun-' + room].tail40 = tails[room];
+    const pr = (r.probes.find((p) => p[0] === 'room') || [])[1];
+    check(pr && pr[0] === pr[1], `gun-${room}: the shot was fired in the intended room`, pr);
+  }
+  if (Object.keys(tails).length === 5) {
+    check(tails.anechoic < 0.45 && tails.anechoic < tails.records && tails.records < tails.spine && tails.spine < tails.machine_hall,
+      'gunshot -40 dB tail: anechoic(~dry) < small tiled < spine < machine hall', tails);
+  }
+  if (R['gun-records'] && R['gun-records-night']) {
+    const full = 20 * Math.log10(peakOf(R['gun-records'].Ld, R['gun-records'].Rd)), night = 20 * Math.log10(peakOf(R['gun-records-night'].Ld, R['gun-records-night'].Rd));
+    check(night < full - 4, 'night dynamic range: gunshot peak at least 4 dB lower', { full: +full.toFixed(1), night: +night.toFixed(1) });
+  }
+  if (R.footsteps) {
+    const r = R.footsteps, m = Object.fromEntries(r.marks);
+    const stepPk = maxAbs(r.Ld, 0.25 * sr, 1.8 * sr) || 1e-9, stepPkR = maxAbs(r.Rd, 0.25 * sr, 1.8 * sr);
+    const gunPk = Math.max(maxAbs(r.Ld, m.shot * sr, (m.shot + 0.4) * sr), maxAbs(r.Rd, m.shot * sr, (m.shot + 0.4) * sr));
+    const ratio = 20 * Math.log10(gunPk / Math.max(stepPk, stepPkR));
+    // loudness (100 ms RMS) ratio too, which is closer to what the ear reports
+    const stepRms = Math.max(...windowRmsDb(r.Ld, r.Rd, sr, 0.25, 1.8, 0.1)), gunRms = Math.max(...windowRmsDb(r.Ld, r.Rd, sr, m.shot, m.shot + 0.4, 0.1));
+    check(ratio > 24 && ratio < 44, 'own gunshot vs own walking footstep (concrete) peak ratio within 24..44 dB', +ratio.toFixed(1));
+    check(gunRms - stepRms > 24, 'gunshot vs footstep short-term loudness (100 ms RMS) > 24 dB', +(gunRms - stepRms).toFixed(1));
+    report.scenes.footsteps.gunToStepPeakDb = +ratio.toFixed(1); report.scenes.footsteps.gunToStepRmsDb = +(gunRms - stepRms).toFixed(1);
+  }
+  if (R['click-circle']) {
+    const r = R['click-circle'];
+    const az = [], ild = [];
+    for (const [k, v] of r.probes) if (k === 'click') {
+      const a = Math.floor(v.t * sr), b = a + Math.floor(0.04 * sr);
+      az.push(v.az); ild.push(db(energy(r.Rd, a, b)) - db(energy(r.Ld, a, b)));
+    }
+    const c = corr(az, ild);
+    const agree = az.filter((a, i) => Math.abs(a) > 0.3).filter((a, i, arr) => true).length;
+    let same = 0, n = 0; for (let i = 0; i < az.length; i++) if (Math.abs(az[i]) > 0.3) { n++; if (Math.sign(az[i]) === Math.sign(ild[i])) same++; }
+    check(c > 0.8, 'ILD (R-L dB) correlates with sin(azimuth) while circling at 6 m', +c.toFixed(3));
+    check(same / n > 0.9, 'louder ear matches the side of the hunter (|sin az| > 0.3)', `${same}/${n}`);
+    const maxIld = Math.max(...ild.map(Math.abs));
+    report.scenes['click-circle'].ild = { corr: +c.toFixed(3), maxAbsDb: +maxIld.toFixed(1), sideAgree: `${same}/${n}`, samples: az.map((a, i) => [+a.toFixed(2), +ild[i].toFixed(1)]) };
+    void agree;
+  }
+  if (R['door-closed'] && R['door-open']) {
+    const hf = (r) => { const a = Math.floor(0.3 * sr), b = Math.floor(7.5 * sr); const hl = biquadHP(r.Ld, sr, 3000), hr = biquadHP(r.Rd, sr, 3000); return (energy(hl, a, b) + energy(hr, a, b)) / (energy(r.Ld, a, b) + energy(r.Rd, a, b)); };
+    const lvl = (r) => db((energy(r.Ld, 0.3 * sr, 7.5 * sr) + energy(r.Rd, 0.3 * sr, 7.5 * sr)) / (14.4 * sr));
+    const hc = hf(R['door-closed']), ho = hf(R['door-open']);
+    check(hc < ho * 0.6, 'occluded (closed door) has clearly less >3 kHz energy share than open', { closed: +hc.toFixed(4), open: +ho.toFixed(4) });
+    check(lvl(R['door-closed']) < lvl(R['door-open']) - 3, 'occluded is quieter overall', { closed: +lvl(R['door-closed']).toFixed(1), open: +lvl(R['door-open']).toFixed(1) });
+    report.scenes['door-closed'].hfShare = +hc.toFixed(4); report.scenes['door-open'].hfShare = +ho.toFixed(4);
+  }
+  if (R.anechoic) {
+    const r = R.anechoic, m = Object.fromEntries(r.marks);
+    const body = (x) => [pct(windowRmsDb(x.Ld, x.Rd, sr, 0.2, 1.45), 0.5), pct(windowRmsDb(x.Ld, x.Rd, sr, m.inside + 1.5, m.inside + 4), 0.5)];
+    const [bo, bi] = body(r);
+    report.scenes.anechoic.medianDb = { outside: +bo.toFixed(1), inside: +bi.toFixed(1) };
+    const q = R['anechoic-nobody'];
+    if (q) {
+      const outside = pct(windowRmsDb(q.Ld, q.Rd, sr, 0.2, 1.45), 0.5), inside = pct(windowRmsDb(q.Ld, q.Rd, sr, m.inside + 1.5, m.inside + 4), 0.5);
+      check(outside - inside > 15, 'anechoic: world noise floor (body layer off) drops > 15 dB inside the chamber', { outside: +outside.toFixed(1), inside: +inside.toFixed(1) });
+      report.scenes.anechoic.worldFloorDb = { outside: +outside.toFixed(1), inside: +inside.toFixed(1) };
+    }
+  }
+  if (R.charge) {
+    const r = R.charge, m = Object.fromEntries(r.marks);
+    const deathCut = pct(windowRmsDb(r.Ld, r.Rd, sr, m.strike + 0.25, m.strike + 0.95, 0.05), 0.9);
+    check(deathCut < -70, 'charge: hard cut to silence after the strike (before the sting)', +deathCut.toFixed(1));
+    console.log('   charge marks', JSON.stringify(m));
+    // the near-silence: after the shriek's room tail, before it comes. Median of 50 ms windows vs the stalk's median.
+    const drop = pct(windowRmsDb(r.Ld, r.Rd, sr, m.shriek + 2.0, m['charge-run'], 0.05), 0.5);
+    const before = pct(windowRmsDb(r.Ld, r.Rd, sr, 3, 6, 0.05), 0.5);
+    report.scenes.charge.levels = { stalkFloorDb: +before.toFixed(1), chargeFloorDb: +drop.toFixed(1), deathCutP90: +deathCut.toFixed(1) };
+    check(drop < -58 && drop < before - 6, 'charge: near-silence after the shriek: median 50 ms RMS < -58 dBFS and > 6 dB below the stalk', { stalk: +before.toFixed(1), charge: +drop.toFixed(1) });
+  }
+  for (const n of ['charge', 'anechoic', 'footsteps', 'reload', 'world']) if (R[n]) {
+    const maxV = Math.max(...R[n].debug.map((d) => d.voices + d.headVoices));
+    check(maxV <= 64, `${n}: voice count bounded (max ${maxV})`, maxV);
+  }
+  check(consoleErrors.length === 0, 'no console errors/warnings in the harness page', consoleErrors.slice(0, 5));
+
+  // ------------------------------------------------------------ files
+  if (!NO_FILES) {
+    fs.mkdirSync(OUT, { recursive: true });
+    const cat = (names) => { const parts = names.filter((n) => R[n]); const len = parts.reduce((s, n) => s + R[n].Ld.length, 0); const L = new Float32Array(len), Rr = new Float32Array(len); let o = 0; for (const n of parts) { L.set(R[n].Ld, o); Rr.set(R[n].Rd, o); o += R[n].Ld.length; } return [L, Rr]; };
+    const outs = {
+      'gunshots-by-room.wav': cat(['gun-anechoic', 'gun-records', 'gun-spine', 'gun-flooded_hall', 'gun-machine_hall']),
+      'footsteps.wav': cat(['footsteps']), 'click-circle.wav': cat(['click-circle']), 'door-closed-vs-open.wav': cat(['door-closed', 'door-open']),
+      'anechoic.wav': cat(['anechoic']), 'charge.wav': cat(['charge']), 'reload.wav': cat(['reload']), 'world.wav': cat(['world']),
+    };
+    for (const [f, [L, Rr]] of Object.entries(outs)) if (L.length) writeWav(path.join(OUT, f), L, Rr, sr);
+    const spec = (f, n, a, b, N) => { if (R[n]) spectrogram(path.join(OUT, f), R[n].Ld, R[n].Rd, sr, a, b, N); };
+    spec('spec-gunshot-spine.png', 'gun-spine', 0.25, 2.2);
+    spec('spec-gunshot-machine-hall.png', 'gun-machine_hall', 0.25, 3.5);
+    spec('spec-gunshot-anechoic.png', 'gun-anechoic', 0.25, 1.2, 1024);
+    spec('spec-hunter-click.png', 'click-circle', 0.38, 0.52, 256);
+    if (R.charge) { const m = Object.fromEntries(R.charge.marks); spec('spec-shriek.png', 'charge', m.shriek - 0.1, m.shriek + 1.6); spec('spec-charge-sequence.png', 'charge', 0, 15); }
+    spec('spec-footsteps.png', 'footsteps', 0, 17);
+    spec('spec-reload.png', 'reload', 0, 9);
+    fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
+    console.log('wrote', OUT);
+  }
+  console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nall audio checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });
