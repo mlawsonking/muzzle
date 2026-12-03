@@ -29,9 +29,9 @@ export const SOUND_LOUDNESS: Record<SoundKind, number> = {
   'relay-clunk': 112,
   'panel-denied': 50,
   'lift-call': 72,
-  'lift-machinery': 96,
+  'lift-machinery': 118, // heard (muffled) from almost anywhere on the floor: the finale draws the Auditor
   'lift-arrive': 104,
-  'hunter-step': 60,
+  'hunter-step': 54, // a soft-footed thing; brains add stepDb (charge +10, stalk -14)
   'hunter-click': 74,
   'hunter-breath': 44,
   'hunter-shriek': 108,

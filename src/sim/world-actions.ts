@@ -1,7 +1,7 @@
 /** Mutations shared by player, hunters and world systems. Each emits its events/sounds. */
 import { closestOnSegment } from './math';
 import { emitSound } from './sound';
-import type { SimEvent, World } from './types';
+import type { SimEvent, Vec2, World } from './types';
 
 export function objectiveEvent(world: World): SimEvent {
   return { type: 'objective', tick: world.tick, relaysDone: world.relays.filter((r) => r.thrown).length, relaysTotal: world.relays.length, lift: world.lift.phase };
@@ -93,3 +93,34 @@ export function killPlayer(world: World, by: string, events: SimEvent[]): void {
   events.push({ type: 'sound', tick: world.tick, sound: ev });
   events.push({ type: 'player-death', tick: world.tick, by });
 }
+
+/**
+ * Bodies block each other: the player and the hunter cannot overlap (contact = the hunter's touch sense).
+ * Push `after` out of every other body along the separation normal; if that lands in a wall, keep `before`.
+ */
+export function resolveBodyContact(world: World, after: Vec2, before: Vec2, radius: number, others: { p: Vec2; r: number }[]): Vec2 {
+  let out = after;
+  for (const o of others) {
+    const R = radius + o.r;
+    const dx = out.x - o.p.x, dz = out.z - o.p.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= R) continue;
+    let nx = dx, nz = dz, nl = d;
+    if (nl < 1e-6) { nx = before.x - o.p.x; nz = before.z - o.p.z; nl = Math.hypot(nx, nz); }
+    if (nl < 1e-6) return before;
+    const pushed = { x: o.p.x + (nx / nl) * R, z: o.p.z + (nz / nl) * R };
+    if (!world.level.collision.circleBlocked(pushed, radius)) out = pushed;
+    else {
+      const bd = Math.hypot(before.x - o.p.x, before.z - o.p.z);
+      out = bd >= d ? before : out;
+    }
+  }
+  // contact never moves a body further than it meant to go this tick (no speed from being shoved sideways)
+  const want = Math.hypot(after.x - before.x, after.z - before.z);
+  if (Math.hypot(out.x - before.x, out.z - before.z) > want + 1e-9) {
+    const clear = others.every((o) => Math.hypot(before.x - o.p.x, before.z - o.p.z) >= radius + o.r);
+    if (clear) return before;
+  }
+  return out;
+}
+

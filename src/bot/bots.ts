@@ -1,6 +1,8 @@
 /** Headless bot players. They drive the sim only through Input, from a BotObservation. */
 import { NEUTRAL_INPUT, Rng, vmath, type Input, type Vec2 } from '../sim';
 import type { Bot, BotObservation } from './types';
+import { CautiousBot, HiderBot } from './cautious';
+import { aimAndFire, EarAim, HunterEar, neutral, objectiveGoal, relayTour, Walker } from './common';
 
 const { dist, wrapAngle, yawOf, forwardOf } = vmath;
 const BOT_NAV_RADIUS = 0.34;
@@ -182,9 +184,61 @@ export class ObjectiveBot implements Bot {
   }
 }
 
+/**
+ * Runs everywhere and shoots at everything it hears in the open within 20 m (or at the shriek).
+ * The power-fantasy player: it should lose.
+ */
+export class RunnerBot implements Bot {
+  readonly name = 'runner';
+  private ear = new HunterEar();
+  private walker: Walker;
+  private order: string[] | null = null;
+  private lastShot = -1e9;
+  private status = 'run';
+  private aim: EarAim;
+  constructor(seed = 1) { const r = new Rng(seed ^ 0x1b873593); this.walker = new Walker(r); this.aim = new EarAim(r, 0.14); }
+  state(): string { return this.status; }
+  act(o: BotObservation): Input {
+    const input = neutral();
+    const me = o.self;
+    this.ear.update(o);
+    if (!this.order) this.order = relayTour(o);
+    if (me.mag === 0 && !me.reloading) input.reload = true;
+    const f = this.ear.last;
+    const target = f && o.time - f.time < 0.5 && ((f.direct && f.dEst < 20) || f.kind === 'hunter-shriek') ? f.pos : null;
+    const g = objectiveGoal(o, this.order);
+    if (target && me.mag > 0) {
+      // run and gun: keep running toward the objective (strafing) while turning to fire at the sound
+      this.status = 'shoot';
+      if (aimAndFire(o, target, input, this.aim.ready(o.time) && o.time - this.lastShot > 0.42, 0.12, this.aim.error(o.time))) this.lastShot = o.time;
+      if (dist(me.pos, g.stand) > 0.6 && g.kind !== 'wait') {
+        const dir = this.walker.direction(o, g.stand);
+        const fw = vmath.forwardOf(me.yaw), rt = vmath.rightOf(me.yaw);
+        input.moveZ = dir.x * fw.x + dir.z * fw.z;
+        input.moveX = dir.x * rt.x + dir.z * rt.z;
+        input.run = me.stamina > 0.05;
+      }
+      return input;
+    }
+    this.status = 'run';
+    const d = dist(me.pos, g.stand);
+    if ((g.kind === 'relay' || g.kind === 'panel') && d < 0.45) { this.walker.operate(o, g, input); return input; }
+    if (g.kind === 'wait' && d < 0.6) return input;
+    this.walker.steer(o, g.stand, input);
+    input.run = me.stamina > 0.05;
+    return input;
+  }
+}
+
+export const BOT_NAMES = ['cautious', 'runner', 'hider', 'random', 'objective', 'objective-walk'] as const;
+
 export function makeBot(name: string, seed: number): Bot {
   if (name === 'random') return new RandomWalkBot(seed);
   if (name === 'objective') return new ObjectiveBot(seed);
   if (name === 'objective-walk') return new ObjectiveBot(seed, { allowRun: false });
-  throw new Error(`unknown bot ${name} (random | objective | objective-walk)`);
+  if (name === 'cautious') return new CautiousBot(seed);
+  if (name === 'runner') return new RunnerBot(seed);
+  if (name === 'hider') return new HiderBot(seed);
+  if (name.startsWith('hider:')) return new HiderBot(seed, { spot: name.slice(6) });
+  throw new Error(`unknown bot ${name} (${BOT_NAMES.join(' | ')} | hider:<spotId>)`);
 }

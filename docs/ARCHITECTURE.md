@@ -8,7 +8,7 @@ Read this first. Everything here is checked against the code at the time of writ
 | Dir | Owner | Rule |
 |---|---|---|
 | `src/sim/` | sim core (shared, change by agreement) | Pure TS. No DOM, three, Web Audio, `Math.random`, `Date`, timers. Deterministic 60 Hz. Enforced by `tests/purity.test.ts` and `tsconfig.sim.json` (no DOM lib). |
-| `src/sim/hunter/` | hunter AI | Replace `stub.ts` with a real brain; wire it in `hunter/index.ts` (`defaultBrainFactory`). |
+| `src/sim/hunter/` | hunter AI | `auditor.ts` (default brain, wired in `hunter/index.ts` `defaultBrainFactory`), `memory.ts`; `stub.ts` kept for tests. |
 | `src/render/` | rendering/VFX | `greybox.ts` is provisional. Swap the export in `render/index.ts`. Never mutate the world. |
 | `src/audio/` | audio | `clicks.ts` is provisional. Swap the export in `audio/index.ts`. |
 | `src/ui/` | gun/UI/flow | `ui.ts` is provisional. Swap the export in `ui/index.ts`. |
@@ -33,13 +33,13 @@ Presentation layers import only from `src/sim/index.ts` (the public API) and `sr
 
 `npm run dev` (Vite) · `npm run build` (typecheck incl. sim purity + `dist/`, relative base) · `npm test` ·
 `npx tsc --noEmit` · `npm run map` (writes `docs/level1-map.txt` + `.svg`) ·
-`npm run sim -- --runs 50 --bot objective` (bots: `objective`, `objective-walk`, `random`; `--seed N --max SECS --verbose`) ·
+`npm run sim -- --runs 100 --bot cautious [--nights 10]` (bots: `cautious`, `runner`, `hider`, `random`, `objective`, `objective-walk`; `--seed N --max SECS --brain stub --verbose`; see Bots) ·
 `npm run smoke` (built game in headless Chromium, writes `docs/screens/*.png`; needs `npm run build` first).
 
 ## Sim public API (`src/sim/index.ts`)
 
 World
-- `createWorld({ seed, level?, brain?, memory? }): World` — `level` is a `Level` or `LevelDef` (default M1); `brain` is a `HunterBrain` or `(hunterId) => HunterBrain` (default stub); `memory` is fed to `brain.deserialize`.
+- `createWorld({ seed, level?, brain?, memory? }): World` — `level` is a `Level` or `LevelDef` (default M1); `brain` is a `HunterBrain` or `(hunterId) => HunterBrain` (default `AuditorBrain`); `memory` is fed to `brain.deserialize` (a corrupt blob means fresh memory).
 - `step(world, input): SimEvent[]` — advance one tick, return that tick's events. Frozen (returns `[]`) once `phase !== 'playing'`.
 - `makeInput(partial)`, `NEUTRAL_INPUT` — build `Input` structs.
 - `teleportPlayer(world, x, z, yaw?)`, `teleportHunter(world, x, z, i?)` — debug/test; return false if the body does not fit.
@@ -81,6 +81,7 @@ Gun: `WEAPONS` table keyed by `WeaponId` (`pistol`: 12 rounds, unlimited reserve
 | `objective` | `relaysDone, relaysTotal, lift` | after any objective change. |
 | `hunter-mode` | `hunterId, from, to` | emitted by the world on any mode change. |
 | `hunter-stagger`, `hunter-attack-windup` | `hunterId` | entering `staggered` / `attack`. |
+| `hunter-cue` | `hunterId, cue: HunterCue` | behaviour beats for presentation (see Hunter). |
 | `hunter-hit` | `hunterId, point` | a shot hit a hunter (before the brain reacts). |
 | `player-death` | `by` | then phase = `dead`. |
 | `win` | `time` | player inside the lift car after it opened; phase = `won`. |
@@ -90,7 +91,7 @@ Continuous sources are state, not events: relay hum ⇔ `relays[i].thrown`; lift
 ## Sound model (`src/sim/sound.ts`, `soundgraph.ts`, numbers in `constants.ts`)
 
 `SoundEvent {id, kind, pos (Vec3), loudness (dB @1 m), time, source 'player'|'hunter'|'world', sourceId, roomId, material?}`.
-Base loudness `SOUND_LOUDNESS`: gunshot 125, dry-fire 50, reload mag-out 52 / mag-in 56 / slide 60, door open 56 / close 58 / slam 88 / locked rattle 54 / hunter bash 92, relay-clunk 112, panel-denied 50, lift-call 72, lift-machinery 96, lift-arrive 104, hunter-step 60 (+10·log10(speed/1.5), +5 grate, +10 water), hunter-click 74, breath 44, shriek 108, strike 90, body-fall 78.
+Base loudness `SOUND_LOUDNESS`: gunshot 125, dry-fire 50, reload mag-out 52 / mag-in 56 / slide 60, door open 56 / close 58 / slam 88 / locked rattle 54 / hunter bash 92, relay-clunk 112, panel-denied 50, lift-call 72, lift-machinery 118 (from inside the locked car: muffled but heard almost map-wide), lift-arrive 104, hunter-step 54 (+10·log10(speed/1.5), +5 grate, +10 water, + the brain's `stepDb`), hunter-click 74, breath 44, shriek 108, strike 90, body-fall 78.
 Footsteps `FOOTSTEP_LOUDNESS[mode][floor]`: crouch 38/40/46/56, walk 52/54/60/68, run 66/68/74/82 for concrete/tile/grate/water.
 
 `propagate(world, event, listener (Vec3, or Vec2 ⇒ head at 1.6 m), threshold = 25) → Propagation`:
@@ -103,17 +104,37 @@ Examples: walking on concrete is inaudible beyond ~20 m in the open; crouch-walk
 ## Hunter contract (`src/sim/types.ts`, `src/sim/hunter/`)
 
 `HunterState {id, kind 'auditor', pos, prevPos, facing, prevFacing, vel, mode 'dormant'|'roam'|'investigate'|'stalk'|'charge'|'staggered'|'search'|'attack', gaitPhase (+π per 1.3 m stride), alert 0..1, targetPos, radius 0.45, height 2.4, roomId, modeTime}` plus world-managed `desiredVel`, `faceTarget`, `strideAccum`.
+Optional presentation hints (written every tick by the Auditor; absent/undefined with the stub — always guard):
+`headYaw` (world yaw the listening dish points at; it snaps toward sounds up to ±1.9 rad off the body, the body follows ~0.4 s later when standing), `posture` (`HunterPosture`: `'upright'` walking · `'low'` stalking/flanking, head forward · `'listening'` stopped dead, dish raised, slow head sweep · `'recoil'` staggered · `'lunge'` charging, or pushing through a volley while staggered · `'windup'` charge telegraph or attack wind-up), `staggerDir` (unit Vec2 = bullet travel direction while staggered, else null), `moveSpeed` (m/s), `stepDb` (dB the world adds to its footsteps: stalk −12, quiet −6, charge +10).
 `HunterBrain { name; step(ctx, dt); onSound(perceived, ctx); onShotHit(shot, ctx); serialize(): JsonValue; deserialize(json) }`.
 Per tick: player acts → shot hits call `onShotHit` → all sounds emitted this tick (not made by that hunter) that are audible at the hunter's head (y = 2.2) go to `onSound` → `step` → the world integrates movement.
-`HunterContext`: `hunter` (mutate `mode`, `alert`, `targetPos`; mode changes become events automatically), `level`, `time`, `dt`, `random()` (world RNG), `world` (read-only; the Auditor should use only its senses), `touch()` (player distance if ≤ 0.9 m), `findPath(from, to)`, `lineOfSight(a, b)`, `moveToward(target, speed)` (must be called every tick to keep moving; world applies accel 10 m/s², collision, auto-opens unlocked doors in the way with a loud `door-bash`, emits footsteps), `faceToward(p)`, `vocalize('hunter-click'|'hunter-breath'|'hunter-shriek')`, `strike()` (kills iff player within 1.1 m; always makes a `hunter-strike` sound).
-The stub (`StubBrain`) walks to the true position of the last sound ≥ 30 dB perceived, staggers 2 s when hit, winds up 0.6 s on touch then strikes, roams to random rooms otherwise. It can be stagger-locked by repeated hits; the real brain must handle that.
-There is no body–body collision between player and hunter.
+`HunterContext`: `hunter` (mutate `mode`, `alert`, `targetPos`, the hints above; mode changes become events automatically), `level`, `time`, `dt`, `random()` (world RNG), `world` (read-only; the Auditor reads only door states from it), `touch()` (player distance if ≤ 0.9 m), `findPath(from, to)`, `lineOfSight(a, b)`, `moveToward(target, speed)` (every tick; accel 10 m/s², collision, auto-opens unlocked doors with a loud `door-bash`, never locked ones; the step never exceeds the requested speed), `faceToward(p)`, `vocalize('hunter-click'|'hunter-breath'|'hunter-shriek')`, `strike()` (kills iff player within 1.1 m; always makes a `hunter-strike` sound), `cue?(HunterCue)` (emits a `hunter-cue` event).
+Bodies block: neither the player nor the hunter can move into the other (combined radius 0.75 m); being pushed never moves a body further than it meant to go. Contact (touch ≤ 0.9 m) makes the Auditor attack.
+
+**The Auditor** (`hunter/auditor.ts`, default via `defaultBrainFactory`; `StubBrain` stays exported). Senses: `onSound` (perceived loudness, apparentPos, occlusion, pathLength, direct), being shot, `touch()`. It never reads the player from the World (structural test). It keeps a *belief* {pos, radius, age}: a direct gunshot is an exact fix; other direct sounds err by 3–30 % of distance (worse when quiet); occluded sounds give the last doorway, projected ≤ 3 m beyond it, radius 1.5 + 0.45·hidden path + 10·occlusion. Consistent evidence fuses (inverse variance); the radius grows 0.6 m/s with age. It knows the station: a relay clunk means that relay, the lift machinery means the lobby.
+Modes (speeds `AUDITOR_SPEED`, cap `AUDITOR_MAX_SPEED` 5.6):
+- roam 1.3 m/s: alternates vocal phases (clicks every 3–6 s, 10–22 s) and silent phases (no clicks, soft steps, 30–75 s); listening stops (2–5 s, cue `listening-stop`/`-resume`) every 10–24 s; room choice weighted by previous nights' learned rooms; 30 % chance to wait 8–16 s beside a learned favourite doorway (interception). After giving up a search it drifts ≥ 22 m away for 45 s and goes quiet.
+- investigate: walks to the belief (1.8; 3.0 "hunt" for loud evidence: running, slams, lift call, lift; leads a running target) or sweeps 3 points when vague; within 12 m it slows and steps softly. Sub-uses: hum (relay: listens 5–10 s then leaves, ignores that relay for 90 s), flank (below), distant gunshot (> 15 m or after a recent hit: approach from a different doorway, cue `flank-begin`).
+- stalk (fresh belief ≤ 4 m radius within 14 m; quiet evidence): 0.9 m/s, no clicks, steps −12 dB; moves only while it has heard the player in the last 1.2 s, freezes (cue `stalk-freeze`) when they go silent, creeps again on noise (`stalk-creep`); after 6–14 s frozen it searches.
+- charge (gunshot in LOS ≤ 15 m, running in LOS ≤ 18 m, slam in LOS ≤ 10 m, any clear player sound in LOS ≤ 3.5 m): `hunter-shriek` + `CHARGE_WINDUP` 0.9 s (sways ≤ 1.2 m/s, never accelerates), then 5.6 m/s with loud steps, leading the target; ends in attack, or search (`lost-player`).
+- attack: on touch (or a sharp fix ≤ 1.6 m while charging, or ≤ 3 m after pushing through a volley): `hunter-breath` tell, 0.6 s wind-up (it lunges after fresh sounds, ≤ 4.5 m/s), strike. A hit interrupts it.
+- staggered: duration = max(0.9, classStagger × 0.5^(hits in last 5 s) × 0.4 if hit mid-charge); a hit during a stagger extends it to at least now + 0.9 s. First 0.35 s knock-back along `staggerDir`; from the 3rd hit in 5 s it pushes through (posture `lunge`, 2.2 m/s toward the shooter). Then it disengages: retreats 3–8 m out of the shooter's line of sight, waits 0.8–2.3 s, comes back via another doorway (`flank-begin`), then stalks/searches.
+- search: learned hiding/kill places within 22 m first, then up to 2 level hiding spots (each skipped with 35 % chance), the belief centre and a ring 1.2–2.2 m around it (passes within touch), one wider point; pauses 1.2–2.7 s at each; 30–45 s, then `give-up`. The lift finale sweeps the whole lobby instead.
+- No camping: within `CAMP_RADIUS` 8 m of a relay or the lift panel for `CAMP_LIMIT` 24 s without hearing the player it leaves and ignores world sounds for 30 s.
+- Never targets the locked lift car or its door; never rattles locked doors.
+Events: `hunter-cue` with `cue`: `listening-stop`, `listening-resume`, `stalk-begin`, `stalk-freeze`, `stalk-creep`, `charge-windup`, `charge-go`, `lost-player`, `found-player`, `flank-begin`, `hum-drawn`, `give-up`.
+**Memory v1** (`hunter/memory.ts`, JSON `{v:1, brain:'auditor', nights, rooms, doors, lost[], found[], cadence{rapid,measured,single}}`, < 4 KB): rooms/doorways where it *heard* the player (caps 40/25), where it lost (belief) / found (touched) them (≤ 8 spots each), and firing cadence around each hit (rapid < 0.6 s, measured 0.6–1.5 s, single > 1.5 s): class stagger = max(0.9, 2.4 − 0.2·exposure), +1 exposure per hit, other classes −0.25. `deserialize` = new night: everything × 0.6, `nights + 1`; anything invalid → fresh memory. `describeMemory(json)` → 3–5 plain lines ("It has learned you favour the Spine.").
+Fairness invariants (tests/auditor.test.ts + tests/fairness-check.ts, checked every tick in 28 seeded bot episodes): a hunter sound audible at the player within 3 s before every kill; every charge has a shriek on its first tick and does not speed up beyond a walk for 0.8 s; every hit keeps it `staggered` ≥ 0.9 s; strikes only after a full uninterrupted 0.6 s wind-up and never in stagger; per-tick displacement ≤ 5.6 m/s; bodies never overlap; never in the locked lift car; never ≥ 40 s within 8 m of a relay/panel without fresh player sound; identical behaviour with a silent player in two different places; memory round-trips, decays, survives corrupt blobs.
 
 ## Bots (`src/bot/`)
 
-`Bot { name; act(obs: BotObservation): Input }`, `runEpisode(bot, {seed, maxSeconds, brain?, memory?})`, `observe(world, events)`.
-Fairness rule (enforced structurally: bots never receive the World): own state, level layout, HUD objective state, other sounds as perceived at the bot's head via `propagate`, door states within 2.5 m, and hunters revealed by the flash of the bot's own shot (LOS, ≤ 18 m, 120° cone) on that tick only.
-`RandomWalkBot`, `ObjectiveBot` (nearest-first relays → lift → wait → board; shoots at hunter sounds heard directly within 8 m, then flees), `makeBot(name, seed)`.
+`Bot { name; act(obs: BotObservation): Input; state?(): string }`, `runEpisode(bot, {seed, maxSeconds, brain?, memory?, onTick?}) → EpisodeResult` (outcome, time, shots, hits, staggers, charges, killMode = hunter mode before the fatal wind-up, warning = seconds of continuous audible hunter presence before the kill, lastHeardBeforeDeath, botState, silences between audible episodes, audibleShare, memory), `runNights(makeBot, {seed, nights})` (carries memory night to night), `observe(world, events)`.
+Fairness rule (enforced structurally: bots never receive the World): own state, level layout, HUD objective state, other sounds as perceived at the bot's head via `propagate`, door states within 2.5 m, and hunters revealed by the flash of the bot's own shot (LOS, ≤ 18 m, 120° cone) on that tick only. Bots also obey human limits: 0.35 s reaction before the first shot of an engagement, ≤ 0.2 rad/tick aiming turn, aim-by-ear error σ 0.1 rad (runner 0.14), distance guessed from loudness only.
+- `CautiousBot` — walks; crouch-walks when the hunter was heard within 30 m in the last 20 s; stops to listen 4–9 s every 12–24 s; freezes (crouched, silent) when it sounds within 10 m; shoots only when charged (after the shriek, at the approaching steps), at point blank on the attack tell, or when it is about to walk into it; then escapes through a doorway out of its line and shuts the door; waits for the lift in the Security Checkpoint and boards quietly.
+- `RunnerBot` — runs everywhere, shoots on the run at every hunter sound heard in the open within 20 m (and at shrieks).
+- `HiderBot` — objective like Cautious but hides in the nearest (or a fixed: `hider:<spotId>`) hiding spot whenever the hunter comes within 16 m and stays 25 s; fights only point blank.
+- `RandomWalkBot`, `ObjectiveBot` (legacy), `makeBot(name, seed)`.
+CLI: `npm run sim -- --bot cautious|runner|hider|random --runs 100 [--nights 10] [--brain stub] [--seed N --max SECS --verbose]` reports win rate, median/p90 times, kill-mode and bot-state breakdowns, warning times, shots/hits/staggers/charges, rhythm (silences between audible episodes), and with `--nights` the per-night win rate plus a same-seed fresh-memory control.
 
 ## Presentation contracts (`src/game/contracts.ts`)
 

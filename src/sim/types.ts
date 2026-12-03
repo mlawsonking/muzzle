@@ -331,7 +331,37 @@ export interface HunterState {
   /** if set, the world turns the hunter to face this instead of its velocity */
   faceTarget: Vec2 | null;
   strideAccum: number;
+  // ---- optional presentation hints (written by the brain every tick; absent with the stub) ----
+  /** world yaw the listening dish points at; it turns toward sounds before the body follows */
+  headYaw?: number;
+  /** body language for animation; see HunterPosture */
+  posture?: HunterPosture;
+  /** unit knock-back direction of the last hit (the bullet's travel direction on the plane); null when not recoiling */
+  staggerDir?: Vec2 | null;
+  /** current ground speed in m/s (|vel|), for gait blending */
+  moveSpeed?: number;
+  /** dB added to this hunter's footsteps (negative = stepping softly while stalking, positive = charging). The world applies it. */
+  stepDb?: number;
 }
+
+/**
+ * 'upright' normal walk · 'low' stalking crouch, head forward · 'listening' stopped dead, dish raised and still ·
+ * 'recoil' staggered by a hit · 'lunge' charging · 'windup' charge telegraph or attack wind-up (about to strike/accelerate).
+ */
+export type HunterPosture = 'upright' | 'low' | 'listening' | 'recoil' | 'lunge' | 'windup';
+
+/**
+ * Behaviour beats for presentation (vocal layers, music stingers, subtitles). Emitted as `hunter-cue` events.
+ * listening-stop: stopped dead to listen (silent 2-5 s) · listening-resume: moving again after a listen ·
+ * stalk-begin: has a good fix, goes quiet and slow · stalk-freeze: the player went silent, it froze too ·
+ * stalk-creep: the player made noise, it moves again · charge-windup: shriek + wind-up before a charge ·
+ * charge-go: accelerating · lost-player: lost the fix, starts searching · found-player: touched the player ·
+ * flank-begin: after a stagger, it disengages to come back another way · hum-drawn: drawn to a relay hum or the lift machinery ·
+ * give-up: search over, back to roaming.
+ */
+export type HunterCue =
+  | 'listening-stop' | 'listening-resume' | 'stalk-begin' | 'stalk-freeze' | 'stalk-creep'
+  | 'charge-windup' | 'charge-go' | 'lost-player' | 'found-player' | 'flank-begin' | 'hum-drawn' | 'give-up';
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
 
@@ -357,6 +387,8 @@ export interface HunterContext {
   vocalize(kind: 'hunter-click' | 'hunter-breath' | 'hunter-shriek'): void;
   /** strike: kills the player if within STRIKE_REACH; returns true on a kill */
   strike(): boolean;
+  /** emit a `hunter-cue` presentation event (optional: absent in hand-made test contexts) */
+  cue?(cue: HunterCue): void;
 }
 
 export interface HunterBrain {
@@ -422,6 +454,7 @@ export type SimEvent =
   | { type: 'hunter-stagger'; tick: number; hunterId: string }
   | { type: 'hunter-attack-windup'; tick: number; hunterId: string }
   | { type: 'hunter-hit'; tick: number; hunterId: string; point: Vec3 }
+  | { type: 'hunter-cue'; tick: number; hunterId: string; cue: HunterCue }
   | { type: 'player-death'; tick: number; by: string }
   | { type: 'win'; tick: number; time: number };
 

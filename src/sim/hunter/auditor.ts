@@ -1,0 +1,944 @@
+/**
+ * The Auditor: an eyeless hunter that perceives ONLY through sound (onSound), being shot (onShotHit) and touch.
+ *
+ * It never reads the player's position from ctx.world. It reads level geometry, door states (to avoid the
+ * locked lift door) and its own state. It keeps a BELIEF about where the player is (position + uncertainty
+ * radius + age), built from imperfect localisation of what it hears:
+ *  - a sound heard in line of sight is localised at its apparent position with an error that grows with
+ *    distance and shrinks with loudness; a gunshot in line of sight is an exact fix;
+ *  - an occluded sound only gives the last doorway it came through (apparentPos), so the belief is projected
+ *    a little beyond that doorway with an uncertainty that grows with the hidden path length and occlusion.
+ *
+ * Modes (HunterMode): roam · investigate (also used for hum/lift attraction and the post-stagger flank) ·
+ * stalk · charge (0.9 s shriek wind-up, then 5.6 m/s) · attack (0.6 s wind-up, then strike) · staggered ·
+ * search. See docs/ARCHITECTURE.md "Hunter" for the behaviour contract and the fairness invariants.
+ */
+import { roomAt } from '../level/level';
+import { dist, norm, wrapAngle, yawOf } from '../math';
+import type { HunterBrain, HunterContext, HunterCue, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, SoundKind, Vec2 } from '../types';
+import {
+  addSpot, bump, classifyCadence, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, ROOM_CAP, share,
+  STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
+} from './memory';
+
+/** Declared speed caps (m/s). Tests assert the hunter never exceeds AUDITOR_MAX_SPEED. */
+export const AUDITOR_SPEED = {
+  roam: 1.3, investigate: 1.8, hunt: 3.0, sweep: 1.5, stalk: 0.9, charge: 5.6, search: 1.4,
+  retreat: 2.4, flank: 2.2, leave: 1.6, recoil: 2.0, push: 2.2, lunge: 4.5, sway: 1.2,
+} as const;
+export const AUDITOR_MAX_SPEED = 5.6;
+/** charge telegraph: shriek, then at least this long before it accelerates */
+export const CHARGE_WINDUP = 0.9;
+/** a gunshot heard in line of sight closer than this triggers a charge; further away it flanks */
+export const CHARGE_GUNSHOT_RANGE = 15;
+export const ATTACK_WINDUP = 0.6;
+/** footstep dB offsets */
+export const STEP_DB = { stalk: -12, quiet: -6, charge: 10 } as const;
+/** no-camping guard: within CAMP_RADIUS of a relay or the lift panel for CAMP_LIMIT s without hearing the player => leave */
+export const CAMP_RADIUS = 8;
+export const CAMP_LIMIT = 24;
+/** after being hit it stays wary this long: no long open-line charges (WARY_CHARGE_RANGE) */
+export const WARY_TIME = 20;
+export const WARY_CHARGE_RANGE = 6;
+/** belief uncertainty grows this fast (m/s) while nothing new is heard */
+const BELIEF_GROWTH = 0.6;
+/** hits within this window diminish the next stagger */
+const STAGGER_WINDOW = 5;
+const STAGGER_DIMINISH = 0.5;
+/** stagger multiplier for a hit taken mid-charge (it has momentum) */
+export const CHARGE_MOMENTUM = 0.4;
+
+interface Belief { pos: Vec2; r: number; t: number; strong: boolean }
+interface Evidence { kind: SoundKind; direct: boolean; dist: number; perceived: number; player: boolean; pos: Vec2; r: number; sourceId: string }
+type Sub =
+  | 'walk' | 'listen' | 'ambush' | 'leave'            // roam
+  | 'direct' | 'sweep' | 'hum' | 'retreat' | 'regroup' | 'approach' // investigate
+  | 'none';
+
+const agedR = (b: Belief, now: number): number => Math.min(30, b.r + BELIEF_GROWTH * Math.max(0, now - b.t));
+
+export class AuditorBrain implements HunterBrain {
+  readonly name = 'auditor';
+  private mem: MemoryData = emptyMemory();
+
+  private belief: Belief | null = null;
+  private evidence: Evidence | null = null;
+  private lastPlayerHeard = -1e9;
+  private lastGunshot = -1e9;
+  private hits: number[] = [];
+  private pointBlank = false;
+  private lastHit = -1e9;
+
+  private sub: Sub = 'none';
+  private subUntil = 0;
+  private modeStart = 0;
+  private goal: Vec2 | null = null;
+  private points: Vec2[] = [];
+  private pauseUntil = 0;
+  private searchEnd = 0;
+
+  // stagger / flank
+  private staggerStart = 0;
+  private staggerEnd = 0;
+  private staggerDir: Vec2 | null = null;
+  private pushThrough = false;
+  private shooter: Vec2 | null = null;
+  private hitPos: Vec2 | null = null;
+
+  // stalk
+  private frozenSince = -1;
+  private freezeLimit = 10;
+  private chargeGo = false;
+  private swaySide = 1;
+  /** estimated player velocity from successive sharp fixes */
+  private beliefVel: Vec2 = { x: 0, z: 0 };
+  private lastSharp: { pos: Vec2; t: number } | null = null;
+  /** investigate at hunting pace (loud evidence: gunshot, running, slam, the lift) */
+  private hunt = false;
+
+  // roam rhythm
+  private vocalPhase = true;
+  private phaseUntil = 0;
+  private clickAt = 2;
+  private listenAt = 15;
+  private visited: Record<string, number> = {};
+  private leaveFrom: Vec2 | null = null;
+  private leaveUntil = 0;
+  /** room counts learned on previous nights (fixed for tonight) */
+  private priorRooms: Record<string, number> = {};
+
+  // attraction / pacing
+  private ignoreWorldUntil = 0;
+  private humVisited: Record<string, number> = {};
+  private humId: string | null = null;
+  private campTimer = 0;
+  private campPoint: Vec2 | null = null;
+
+  // learning bookkeeping
+  private lastRoomBump: Record<string, number> = {};
+  private lastHeardRoom: string | null = null;
+  private lastHeardRoomT = -1e9;
+
+  // head
+  private head = 0;
+  private headInit = false;
+  private lookAt: Vec2 | null = null;
+  private lookSince = 0;
+  private lookUntil = 0;
+
+  // path following
+  private path: Vec2[] | null = null;
+  private pathGoal: Vec2 | null = null;
+  private repathAt = 0;
+  private progPos: Vec2 = { x: 0, z: 0 };
+  private progT = 0;
+  private stuck = 0;
+
+  private posture: HunterPosture = 'upright';
+  private stepDb = 0;
+
+  // ------------------------------------------------------------------ senses
+  onSound(p: PerceivedSound, ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const ev = p.event;
+    if (ev.source === 'hunter') return;
+    const now = ctx.time;
+    const player = ev.source === 'player' || ev.kind === 'lift-call' || ev.kind === 'panel-denied';
+    if (ev.kind === 'gunshot') this.lastGunshot = now;
+    if (ev.source === 'player') { this.lastPlayerHeard = now; this.campTimer = 0; }
+    const ap = { x: p.apparentPos.x, z: p.apparentPos.z };
+    // the dish turns toward anything it hears
+    if (p.perceivedLoudness > 30 || player) { this.lookAt = ap; this.lookSince = now; this.lookUntil = now + 2.2; }
+    const loc = this.localise(p, ctx);
+    const e: Evidence = { kind: ev.kind, direct: p.direct, dist: dist(h.pos, ap), perceived: p.perceivedLoudness, player, pos: loc.pos, r: loc.r, sourceId: ev.sourceId };
+    if (player) {
+      if (p.direct && loc.r < 1.5) {
+        const ls = this.lastSharp;
+        if (ls && now - ls.t > 0.15 && now - ls.t < 1.5) {
+          const v = { x: (loc.pos.x - ls.pos.x) / (now - ls.t), z: (loc.pos.z - ls.pos.z) / (now - ls.t) };
+          const sp = Math.hypot(v.x, v.z);
+          const k = sp > 5 ? 5 / sp : 1;
+          this.beliefVel = { x: this.beliefVel.x * 0.4 + v.x * k * 0.6, z: this.beliefVel.z * 0.4 + v.z * k * 0.6 };
+        } else if (!ls || now - ls.t >= 1.5) this.beliefVel = { x: 0, z: 0 };
+        if (!ls || now - ls.t > 0.15) this.lastSharp = { pos: loc.pos, t: now };
+      }
+      this.updateBelief(loc.pos, loc.r, now, ev.kind === 'gunshot' || (p.direct && loc.r < 2));
+      this.learnRoute(ctx, loc.pos, now);
+    }
+    // keep the most important evidence of this tick
+    if (!this.evidence || this.rank(e) >= this.rank(this.evidence)) this.evidence = e;
+  }
+
+  private rank(e: Evidence): number {
+    return (e.player ? 100 : 0) + (e.kind === 'gunshot' ? 50 : 0) + (e.direct ? 20 : 0) + e.perceived * 0.1;
+  }
+
+  /** Imperfect localisation from what propagate() gives: apparent position, loudness, occlusion, path length. */
+  private localise(p: PerceivedSound, ctx: HunterContext): { pos: Vec2; r: number } {
+    const h = ctx.hunter;
+    const ap = { x: p.apparentPos.x, z: p.apparentPos.z };
+    const d = dist(h.pos, ap);
+    const loud = p.perceivedLoudness;
+    let pos: Vec2, r: number;
+    if (p.direct) {
+      if (p.event.kind === 'gunshot') return { pos: ap, r: 0.4 }; // muzzle report in line of sight: exact
+      const errFrac = Math.min(0.3, Math.max(0.03, 0.03 + (60 - loud) * 0.006));
+      const err = d * errFrac;
+      r = 0.5 + err;
+      pos = this.offset(ap, err * 0.8, ctx);
+    } else {
+      const remaining = Math.max(0, p.pathLength - d);
+      const dir = norm({ x: ap.x - h.pos.x, z: ap.z - h.pos.z });
+      const proj = { x: ap.x + dir.x * Math.min(remaining * 0.5, 3), z: ap.z + dir.z * Math.min(remaining * 0.5, 3) };
+      r = 1.5 + remaining * 0.45 + p.occlusion * 10 + Math.max(0, 50 - loud) * 0.08;
+      if (p.event.kind === 'gunshot' || p.event.kind === 'relay-clunk') r *= 0.6;
+      r = Math.min(r, 25);
+      pos = this.offset(proj, Math.min(r * 0.2, 2), ctx);
+    }
+    return { pos: this.snap(ctx, pos), r };
+  }
+
+  private offset(p: Vec2, mag: number, ctx: HunterContext): Vec2 {
+    const a = ctx.random() * Math.PI * 2, m = mag * Math.sqrt(ctx.random());
+    return { x: p.x + Math.cos(a) * m, z: p.z + Math.sin(a) * m };
+  }
+  private snap(ctx: HunterContext, p: Vec2): Vec2 {
+    const nav = ctx.level.nav(ctx.hunter.radius);
+    if (nav.isWalkable(p)) return p;
+    const k = nav.snap(p, 3);
+    return k >= 0 ? nav.center(k) : p;
+  }
+
+  private updateBelief(pos: Vec2, r: number, now: number, strong: boolean): void {
+    const b = this.belief;
+    if (!b) { this.belief = { pos, r, t: now, strong }; return; }
+    const ar = agedR(b, now);
+    const d = dist(pos, b.pos);
+    if (d > ar + r) { this.belief = { pos, r, t: now, strong }; return; } // contradicts: the newest wins
+    // consistent evidence: fuse (inverse-variance), so repeated sounds sharpen the fix
+    const w1 = 1 / (ar * ar), w2 = 1 / (r * r);
+    const fused = { x: (b.pos.x * w1 + pos.x * w2) / (w1 + w2), z: (b.pos.z * w1 + pos.z * w2) / (w1 + w2) };
+    this.belief = { pos: fused, r: Math.max(0.4, 1 / Math.sqrt(w1 + w2)), t: now, strong: strong || b.strong };
+  }
+
+  private learnRoute(ctx: HunterContext, pos: Vec2, now: number): void {
+    const room = roomAt(ctx.level, pos)?.id;
+    if (!room) return;
+    if (now - (this.lastRoomBump[room] ?? -1e9) >= 3) { this.lastRoomBump[room] = now; bump(this.mem.rooms, room, 1, ROOM_CAP); }
+    if (this.lastHeardRoom && this.lastHeardRoom !== room && now - this.lastHeardRoomT < 25) {
+      const from = this.lastHeardRoom;
+      let best: string | null = null, bd = Infinity;
+      for (const d of ctx.level.def.doorways) {
+        if (!((d.a === from && d.b === room) || (d.b === from && d.a === room))) continue;
+        const dd = dist(d.at, pos);
+        if (dd < bd) { bd = dd; best = d.id; }
+      }
+      if (best) bump(this.mem.doors, best, 1, DOOR_CAP);
+    }
+    this.lastHeardRoom = room; this.lastHeardRoomT = now;
+  }
+
+  onShotHit(shot: ShotInfo, ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    // cadence: time since the previous gunshot it heard (this hit's own report arrives after this call)
+    const cls = classifyCadence(now - this.lastGunshot);
+    const base = staggerFor(this.mem, cls);
+    learnCadence(this.mem, cls);
+    this.hits = this.hits.filter((t) => now - t < STAGGER_WINDOW);
+    const recent = this.hits.length;
+    // momentum: a hit on a full-speed charge staggers less (never below the floor)
+    const momentum = h.mode === 'charge' && this.chargeGo ? CHARGE_MOMENTUM : 1;
+    const dur = Math.max(STAGGER_FLOOR, base * momentum * Math.pow(STAGGER_DIMINISH, recent));
+    this.hits.push(now);
+    this.lastHit = now;
+    const wasStaggered = h.mode === 'staggered';
+    // shot at point blank (mid-strike, or the shooter right there): next time it waits the player out instead
+    this.pointBlank = h.mode === 'attack' || (this.belief !== null && now - this.belief.t < 1 && dist(this.belief.pos, h.pos) < 2.5);
+    this.staggerEnd = wasStaggered ? Math.max(this.staggerEnd, now + dur) : now + dur;
+    this.staggerStart = now;
+    this.pushThrough = recent >= 2;
+    const d = norm({ x: shot.dir.x, z: shot.dir.z });
+    this.staggerDir = d;
+    this.hitPos = { ...h.pos };
+    // the bullet came from behind the knock-back: a strong directional hint (the report gives the exact fix)
+    this.shooter = { x: h.pos.x - d.x * 6, z: h.pos.z - d.z * 6 };
+    h.mode = 'staggered';
+    this.path = null;
+  }
+
+  // ------------------------------------------------------------------ step
+  step(ctx: HunterContext, dt: number): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    if (!this.headInit) { this.head = h.facing; this.headInit = true; this.phaseUntil = now + 20; }
+    if (h.mode === 'dormant') this.startRoam(ctx);
+    this.posture = 'upright';
+    this.stepDb = 0;
+
+    // touch: contact always means attack (never while staggered)
+    if (h.mode !== 'staggered' && h.mode !== 'attack' && ctx.touch() !== null) this.startAttack(ctx);
+
+    this.react(ctx);
+    this.campGuard(ctx, dt);
+
+    switch (h.mode) {
+      case 'attack': this.stepAttack(ctx); break;
+      case 'staggered': this.stepStagger(ctx); break;
+      case 'charge': this.stepCharge(ctx); break;
+      case 'stalk': this.stepStalk(ctx); break;
+      case 'investigate': this.stepInvestigate(ctx); break;
+      case 'search': this.stepSearch(ctx); break;
+      default: this.stepRoam(ctx); break;
+    }
+
+    h.alert = h.mode === 'charge' || h.mode === 'attack' ? 1 : h.mode === 'stalk' ? Math.max(h.alert, 0.8)
+      : h.mode === 'staggered' ? h.alert : h.mode === 'investigate' || h.mode === 'search' ? Math.max(0.4, h.alert - 0.02 * dt) : Math.max(0, h.alert - 0.05 * dt);
+    h.targetPos = this.goal ? { ...this.goal } : null;
+    this.updateHead(ctx, dt);
+    h.posture = this.posture;
+    h.stepDb = this.stepDb;
+    h.staggerDir = h.mode === 'staggered' && this.staggerDir ? { ...this.staggerDir } : null;
+  }
+
+  private cue(ctx: HunterContext, c: HunterCue): void { ctx.cue?.(c); }
+  private setMode(ctx: HunterContext, m: HunterState['mode'], sub: Sub = 'none'): void {
+    ctx.hunter.mode = m; this.sub = sub; this.modeStart = ctx.time; this.path = null; this.stuck = 0; this.pauseUntil = 0;
+  }
+
+  /** Decide what new evidence means. */
+  private react(ctx: HunterContext): void {
+    const e = this.evidence;
+    this.evidence = null;
+    if (!e) return;
+    const h = ctx.hunter;
+    const now = ctx.time;
+    if (h.mode === 'staggered' || h.mode === 'attack') return;
+    if (e.player) {
+      const chargeable = (e.kind === 'gunshot' && e.direct && e.dist <= CHARGE_GUNSHOT_RANGE)
+        || (e.kind === 'footstep-run' && e.direct && e.dist <= 18)
+        || (e.kind === 'door-slam' && e.direct && e.dist <= 10)
+        || (e.direct && e.dist <= 3.5 && e.perceived >= 35);
+      if (h.mode === 'charge') return; // belief already updated; keeps charging at the fresh fix
+      const loud = e.kind === 'gunshot' || e.kind === 'footstep-run' || e.kind === 'door-slam' || e.kind === 'lift-call';
+      const flanking = h.mode === 'investigate' && (this.sub === 'retreat' || this.sub === 'regroup' || this.sub === 'approach');
+      // it has been shot recently: it will not charge an alert gunman down an open line from afar; it goes round
+      const wary = e.kind === 'gunshot' && now - this.lastHit < WARY_TIME && e.dist > WARY_CHARGE_RANGE;
+      if (chargeable && wary && !flanking) { this.hunt = true; this.startFlankApproach(ctx); return; }
+      if (chargeable && !wary) { this.startCharge(ctx); return; }
+      // flanking: belief updated, keep going round; but while it lies in wait any sound springs it
+      if (flanking && this.sub !== 'regroup' && !(loud && now - this.modeStart > 1.5)) return;
+      const b = this.belief!;
+      if (h.mode === 'stalk') return;
+      if (b.r <= 4 && dist(h.pos, b.pos) <= 14 && e.kind !== 'lift-call' && e.kind !== 'panel-denied') { this.startStalk(ctx); return; }
+      // a gunshot further off: it does not run down the line of fire; it goes round, quietly and fast
+      if (e.kind === 'gunshot' && !flanking) { this.hunt = true; this.startFlankApproach(ctx); return; }
+      if (loud) { this.hunt = true; this.startInvestigate(ctx, 'direct'); return; }
+      if (h.mode !== 'investigate' || dist(this.goal ?? h.pos, b.pos) > 2) { this.hunt = false; this.startInvestigate(ctx, b.r <= 2.5 ? 'direct' : 'sweep'); }
+      return;
+    }
+    // world sounds: relay hum (clunk) and lift machinery draw it in-fiction (pacing), unless it is busy or just left
+    if (now < this.ignoreWorldUntil) return;
+    const lift = e.kind === 'lift-machinery' || e.kind === 'lift-arrive';
+    const freshPlayer = now - this.lastPlayerHeard < 6;
+    const free = h.mode === 'roam' || (h.mode === 'search' && !(this.belief?.strong ?? false));
+    // the lift is the loudest thing on the floor: it pulls the Auditor off anything but a live chase
+    const liftPull = lift && (h.mode === 'search' || (h.mode === 'investigate' && this.sub !== 'hum')) && !freshPlayer;
+    if (!free && !liftPull) return;
+    if (e.kind === 'relay-clunk') {
+      if (this.humVisited[e.sourceId] !== undefined) return;
+      this.humId = e.sourceId;
+      this.hunt = false;
+      // it knows the station: a relay's clunk and hum come from that relay's panel
+      const relay = ctx.level.def.relays.find((r) => r.id === e.sourceId);
+      const at = relay ? this.snap(ctx, relay.pos) : e.pos;
+      this.belief = { pos: at, r: 3, t: now, strong: false };
+      this.cue(ctx, 'hum-drawn');
+      this.startInvestigate(ctx, 'hum');
+    } else if (e.kind === 'lift-machinery' || e.kind === 'lift-arrive') {
+      if (h.mode === 'investigate' && this.sub === 'hum' && this.humId === 'lift') return; // already on its way
+      // it has swept the lobby once for this ride; only the arrival (a new sound) calls it back
+      if (e.kind === 'lift-machinery' && this.humVisited.lift !== undefined && now - this.humVisited.lift < 60) return;
+      this.humId = 'lift';
+      this.hunt = true;
+      // the lift machinery is unmistakable: it heads for the lobby (sanitize keeps it off the locked car door)
+      const lobby = ctx.level.def.rooms.find((r) => r.id === ctx.level.def.lift.lobbyRoomId)!.rect;
+      this.belief = { pos: this.snap(ctx, { x: (lobby.x0 + lobby.x1) / 2, z: (lobby.z0 + lobby.z1) / 2 }), r: 5, t: now, strong: false };
+      this.cue(ctx, 'hum-drawn');
+      this.startInvestigate(ctx, 'hum');
+    }
+  }
+
+  // ------------------------------------------------------------------ roam
+  private startRoam(ctx: HunterContext): void {
+    this.setMode(ctx, 'roam', 'walk');
+    this.goal = this.pickRoamGoal(ctx);
+    this.listenAt = ctx.time + 10 + ctx.random() * 14;
+  }
+
+  private stepRoam(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    if (now >= this.phaseUntil) {
+      this.vocalPhase = !this.vocalPhase;
+      this.phaseUntil = now + (this.vocalPhase ? 10 + ctx.random() * 12 : 30 + ctx.random() * 45);
+    }
+    if (this.sub === 'listen' || this.sub === 'ambush') {
+      this.posture = 'listening';
+      if (now >= this.subUntil) {
+        this.cue(ctx, 'listening-resume');
+        this.sub = 'walk';
+        this.goal = this.pickRoamGoal(ctx);
+        this.listenAt = now + 12 + ctx.random() * 16;
+      }
+      return;
+    }
+    if (!this.vocalPhase || this.sub === 'leave') this.stepDb = STEP_DB.quiet;
+    else this.maybeClick(ctx, 3, 6);
+    if (this.sub === 'walk' && now >= this.listenAt) {
+      this.sub = 'listen';
+      this.subUntil = now + 2 + ctx.random() * 3;
+      this.cue(ctx, 'listening-stop');
+      return;
+    }
+    const speed = this.sub === 'leave' ? AUDITOR_SPEED.leave : AUDITOR_SPEED.roam;
+    const r = this.goal ? this.goTo(ctx, this.goal, speed) : 'arrived';
+    if (r !== 'moving') {
+      if (h.roomId) this.visited[h.roomId] = now;
+      const amb = this.sub !== 'leave' ? this.pickAmbush(ctx) : null;
+      if (amb && dist(amb, h.pos) < 1.2) {
+        this.sub = 'ambush';
+        this.subUntil = now + 8 + ctx.random() * 8;
+        this.cue(ctx, 'listening-stop');
+      } else {
+        this.sub = 'walk';
+        this.goal = amb ?? this.pickRoamGoal(ctx);
+      }
+    }
+  }
+
+  private maybeClick(ctx: HunterContext, lo: number, hi: number): void {
+    if (ctx.time >= this.clickAt) {
+      ctx.vocalize('hunter-click');
+      this.clickAt = ctx.time + lo + ctx.random() * (hi - lo);
+    }
+  }
+
+  /** Roam destination: a room weighted by where it has learned the player goes; prefers rooms it has not visited lately. */
+  private pickRoamGoal(ctx: HunterContext): Vec2 {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    const rooms = ctx.level.def.rooms;
+    const avoid = this.avoidPoints(ctx);
+    const weights: number[] = [];
+    let sum = 0;
+    for (const r of rooms) {
+      const c = { x: (r.rect.x0 + r.rect.x1) / 2, z: (r.rect.z0 + r.rect.z1) / 2 };
+      // learned routes (from previous nights, plus a little of tonight) bias the patrol
+      let w = 1 + 4 * share(this.priorRooms, r.id) + share(this.mem.rooms, r.id);
+      // having just given up somewhere, it drifts away from there for a while (pacing: a breather)
+      if (this.leaveFrom && now < this.leaveUntil && dist(c, this.leaveFrom) < 22) w *= 0.08;
+      if (this.isolated(ctx, r.id)) w = 0;
+      if (r.id === h.roomId) w *= 0.1;
+      const d = dist(c, h.pos);
+      if (d < 6) w *= 0.25; else if (d > 40) w *= 0.6;
+      if (now - (this.visited[r.id] ?? -1e9) < 60) w *= 0.3;
+      for (const a of avoid) if (dist(a, c) < CAMP_RADIUS + 4) w *= 0.15;
+      weights.push(w); sum += w;
+    }
+    let x = ctx.random() * sum;
+    let pick = rooms[0]!;
+    for (let i = 0; i < rooms.length; i++) { x -= weights[i]!; if (x <= 0) { pick = rooms[i]!; break; } }
+    const R = pick.rect;
+    const p = { x: R.x0 + 1 + ctx.random() * Math.max(0.1, R.x1 - R.x0 - 2), z: R.z0 + 1 + ctx.random() * Math.max(0.1, R.z1 - R.z0 - 2) };
+    return this.snap(ctx, p);
+  }
+
+  /** Interception: sometimes wait beside a doorway it has learned the player favours. */
+  private pickAmbush(ctx: HunterContext): Vec2 | null {
+    const entries = Object.keys(this.mem.doors).sort().map((k) => [k, this.mem.doors[k]!] as const).filter(([, n]) => n >= 3);
+    if (!entries.length || ctx.random() > 0.3) return null;
+    entries.sort((a, b) => b[1] - a[1]);
+    const top = entries.slice(0, 3);
+    const d = ctx.level.def.doorways.find((x) => x.id === top[Math.floor(ctx.random() * top.length)]![0]);
+    if (!d || d.door?.locked) return null;
+    const side = ctx.random() < 0.5 ? -1 : 1;
+    const off = d.normalAxis === 'x' ? { x: side * 1.4, z: 0 } : { x: 0, z: side * 1.4 };
+    const p = this.snap(ctx, { x: d.at.x + off.x, z: d.at.z + off.z });
+    for (const a of this.avoidPoints(ctx)) if (dist(a, p) < CAMP_RADIUS) return null;
+    return p;
+  }
+
+  // ------------------------------------------------------------------ investigate (incl. hum + flank)
+  private startInvestigate(ctx: HunterContext, sub: Sub): void {
+    const h = ctx.hunter;
+    const b = this.belief;
+    if (!b) { this.startRoam(ctx); return; }
+    if (h.mode !== 'investigate' || this.sub !== sub) this.setMode(ctx, 'investigate', sub);
+    this.sub = sub;
+    this.path = null;
+    this.points = [];
+    if (sub === 'sweep') {
+      const r = Math.min(agedR(b, ctx.time), 10);
+      this.points = [b.pos];
+      for (let i = 0; i < 2; i++) this.points.push(this.snap(ctx, this.offset(b.pos, r * 0.7, ctx)));
+    }
+    this.goal = sub === 'sweep' ? this.points[0]! : b.pos;
+  }
+
+  private stepInvestigate(ctx: HunterContext): void {
+    const now = ctx.time;
+    const b = this.belief;
+    if (this.sub === 'retreat' || this.sub === 'regroup' || this.sub === 'approach') { this.stepFlank(ctx); return; }
+    if (!b) { this.startRoam(ctx); return; }
+    this.maybeClick(ctx, 4, 8);
+    if (this.sub === 'hum') {
+      if (now < this.pauseUntil) { this.posture = 'listening'; return; }
+      if (this.pauseUntil > 0 && now >= this.pauseUntil) {
+        // listened at the hum long enough: leave (no camping)
+        this.pauseUntil = 0;
+        if (this.humId) this.humVisited[this.humId] = now;
+        this.ignoreWorldUntil = now + 20;
+        this.startRoam(ctx);
+        return;
+      }
+      const r = this.goTo(ctx, b.pos, this.hunt ? AUDITOR_SPEED.hunt : AUDITOR_SPEED.investigate);
+      if (r !== 'moving') {
+        if (this.humId === 'lift') { this.humVisited.lift = now; this.startAreaSearch(ctx, ctx.level.def.lift.lobbyRoomId); return; }
+        this.pauseUntil = now + 5 + ctx.random() * 5;
+      }
+      return;
+    }
+    if (this.sub === 'direct') {
+      this.goal = b.pos;
+      let speed: number = this.hunt || (b.strong && now - b.t < 6) ? AUDITOR_SPEED.hunt : AUDITOR_SPEED.investigate;
+      if (!this.hunt && dist(ctx.hunter.pos, b.pos) < 12) { speed = AUDITOR_SPEED.sweep; this.stepDb = STEP_DB.quiet; this.posture = 'low'; }
+      // intercept a running player: aim ahead along its heard track
+      let target = b.pos;
+      const vs = Math.hypot(this.beliefVel.x, this.beliefVel.z);
+      if (this.hunt && now - b.t < 1.5 && vs > 2) {
+        const lead = Math.min(3, dist(ctx.hunter.pos, b.pos) / AUDITOR_SPEED.hunt);
+        target = this.snap(ctx, { x: b.pos.x + this.beliefVel.x * lead, z: b.pos.z + this.beliefVel.z * lead });
+      }
+      if (this.goTo(ctx, target, speed) !== 'moving') this.startSearch(ctx, false);
+      return;
+    }
+    // sweep
+    const g = this.points[0];
+    if (!g) { this.startSearch(ctx, false); return; }
+    this.goal = g;
+    if (dist(ctx.hunter.pos, g) < 12) { this.stepDb = STEP_DB.quiet; this.posture = 'low'; }
+    if (this.goTo(ctx, g, AUDITOR_SPEED.sweep) !== 'moving') this.points.shift();
+  }
+
+  /** After a stagger: back off out of the line of fire, wait, then come back by a different route. */
+  private startFlank(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const shooter = this.belief && ctx.time - this.belief.t < 8 ? this.belief.pos : this.shooter ?? h.pos;
+    this.shooter = shooter;
+    let best: Vec2 | null = null, bestS = -Infinity;
+    const nav = ctx.level.nav(h.radius);
+    const a0 = ctx.random() * Math.PI * 2;
+    for (let i = 0; i < 14; i++) {
+      const a = a0 + (i / 14) * Math.PI * 2;
+      const rr = 3 + ctx.random() * 5;
+      const c = { x: h.pos.x + Math.cos(a) * rr, z: h.pos.z + Math.sin(a) * rr };
+      const k = nav.snap(c, 1);
+      if (k < 0) continue;
+      const q = nav.center(k);
+      if (this.isolated(ctx, roomAt(ctx.level, q)?.id ?? '')) continue;
+      const path = ctx.findPath(h.pos, q);
+      if (!path) continue;
+      const pl = pathLen(h.pos, path);
+      if (pl > 16) continue;
+      const hidden = !ctx.lineOfSight(q, shooter);
+      // out of the line of fire, but not far: it means to come back
+      const s = (hidden ? 20 : 0) + Math.min(dist(q, shooter), 12) - 0.8 * pl + ctx.random() * 2;
+      if (s > bestS) { bestS = s; best = q; }
+    }
+    this.setMode(ctx, 'investigate', 'retreat');
+    this.hunt = false;
+    this.goal = best ?? h.pos;
+    this.cue(ctx, 'flank-begin');
+  }
+
+  /** Hunt a distant shooter: approach from a different side than the line of fire, at pace, quietly. */
+  private startFlankApproach(ctx: HunterContext): void {
+    this.hitPos = { ...ctx.hunter.pos };
+    this.shooter = this.belief ? { ...this.belief.pos } : null;
+    this.setMode(ctx, 'investigate', 'approach');
+    this.goal = this.pickApproach(ctx);
+    this.cue(ctx, 'flank-begin');
+  }
+
+  private stepFlank(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    this.posture = 'low';
+    this.stepDb = STEP_DB.quiet;
+    if (this.sub === 'retreat') {
+      if (!this.goal || this.goTo(ctx, this.goal, AUDITOR_SPEED.retreat) !== 'moving') {
+        this.sub = 'regroup';
+        // after being shot point blank it lies in wait, silent, out of the line of fire: the player has to move first
+        this.subUntil = now + (this.pointBlank ? 15 + ctx.random() * 20 : 0.8 + ctx.random() * 1.5);
+      }
+      return;
+    }
+    if (this.sub === 'regroup') {
+      this.posture = 'listening';
+      if (now < this.subUntil) return;
+      this.goal = this.pickApproach(ctx);
+      this.sub = 'approach';
+      if (!this.goal) { this.startSearch(ctx, false); return; }
+      return;
+    }
+    // approach via the alternative doorway, then investigate the belief from there
+    if (!this.goal || this.goTo(ctx, this.goal, this.hunt ? AUDITOR_SPEED.hunt : AUDITOR_SPEED.flank) !== 'moving' || now - this.modeStart > 25) {
+      const b = this.belief;
+      if (b && agedR(b, now) < 6 && dist(h.pos, b.pos) < 14) this.startStalk(ctx);
+      else this.startSearch(ctx, false);
+    }
+  }
+
+  /** A doorway near the shooter's estimated position that approaches from a different direction than the hit came from. */
+  private pickApproach(ctx: HunterContext): Vec2 | null {
+    const h = ctx.hunter;
+    const S = this.belief?.pos ?? this.shooter;
+    if (!S) return null;
+    const from = this.hitPos ?? h.pos;
+    const base = Math.atan2(from.z - S.z, from.x - S.x);
+    let best: Vec2 | null = null, bestS = -Infinity;
+    for (const d of ctx.level.def.doorways) {
+      if (d.door?.locked) continue;
+      const dd = dist(d.at, S);
+      if (dd < 3 || dd > 16) continue;
+      const ang = Math.abs(wrapAngle(Math.atan2(d.at.z - S.z, d.at.x - S.x) - base));
+      if (ang < 0.9) continue;
+      const s = ang * 3 - Math.abs(dd - 7) * 0.4 + ctx.random();
+      if (s > bestS) { bestS = s; best = { ...d.at }; }
+    }
+    return best ? this.snap(ctx, best) : S;
+  }
+
+  // ------------------------------------------------------------------ stalk
+  private startStalk(ctx: HunterContext): void {
+    this.setMode(ctx, 'stalk');
+    this.frozenSince = -1;
+    this.cue(ctx, 'stalk-begin');
+  }
+
+  private stepStalk(ctx: HunterContext): void {
+    const now = ctx.time;
+    const b = this.belief;
+    if (!b) { this.startSearch(ctx, false); return; }
+    this.posture = 'low';
+    this.stepDb = STEP_DB.stalk;
+    this.goal = b.pos;
+    if (dist(ctx.hunter.pos, b.pos) > 16) { this.hunt = false; this.startInvestigate(ctx, 'direct'); return; }
+    const quiet = now - this.lastPlayerHeard;
+    if (quiet < 1.2) {
+      if (this.frozenSince >= 0) { this.cue(ctx, 'stalk-creep'); this.frozenSince = -1; }
+      if (this.goTo(ctx, b.pos, AUDITOR_SPEED.stalk) !== 'moving') { this.belief!.strong = true; this.startSearch(ctx, true); }
+      return;
+    }
+    // the player went silent: so does it
+    this.posture = 'listening';
+    if (this.frozenSince < 0) { this.frozenSince = now; this.freezeLimit = 6 + ctx.random() * 8; this.cue(ctx, 'stalk-freeze'); }
+    if (now - this.frozenSince > this.freezeLimit) { b.strong = true; this.startSearch(ctx, true); }
+  }
+
+  // ------------------------------------------------------------------ charge
+  private startCharge(ctx: HunterContext): void {
+    this.setMode(ctx, 'charge');
+    this.swaySide = ctx.random() < 0.5 ? -1 : 1;
+    this.chargeGo = false;
+    ctx.vocalize('hunter-shriek');
+    this.cue(ctx, 'charge-windup');
+  }
+
+  private stepCharge(ctx: HunterContext): void {
+    const now = ctx.time;
+    const b = this.belief;
+    if (!b) { this.startSearch(ctx, false); return; }
+    this.goal = b.pos;
+    const t = now - this.modeStart;
+    if (t < CHARGE_WINDUP) {
+      // wind-up: it rears and sways (never faster than a walk, never toward the player)
+      this.posture = 'windup';
+      ctx.faceToward(b.pos);
+      const h = ctx.hunter;
+      const d = norm({ x: b.pos.x - h.pos.x, z: b.pos.z - h.pos.z });
+      const side = this.swaySide * (t < CHARGE_WINDUP * 0.5 ? 1 : -1);
+      ctx.moveToward({ x: h.pos.x - d.z * side - d.x * 0.3, z: h.pos.z + d.x * side - d.z * 0.3 }, AUDITOR_SPEED.sway);
+      return;
+    }
+    if (!this.chargeGo) { this.chargeGo = true; this.cue(ctx, 'charge-go'); }
+    this.posture = 'lunge';
+    this.stepDb = STEP_DB.charge;
+    // close on a fresh, sharp fix: go straight into the strike wind-up (it lunges during it)
+    if (now - b.t < 0.4 && b.r < 1.5 && dist(ctx.hunter.pos, b.pos) < 1.6) { this.startAttack(ctx, false); return; }
+    // lead a moving target (from its own successive fixes)
+    const lead = Math.min(1.2, dist(ctx.hunter.pos, b.pos) / AUDITOR_SPEED.charge);
+    const aim = now - b.t < 1 ? this.snap(ctx, { x: b.pos.x + this.beliefVel.x * lead, z: b.pos.z + this.beliefVel.z * lead }) : b.pos;
+    const r = this.goTo(ctx, aim, AUDITOR_SPEED.charge, 0.4);
+    if (r !== 'moving' || agedR(b, now) > 6 || t > 10) { b.strong = true; this.startSearch(ctx, true); }
+  }
+
+  // ------------------------------------------------------------------ attack
+  private startAttack(ctx: HunterContext, touched = true): void {
+    const h = ctx.hunter;
+    this.setMode(ctx, 'attack');
+    ctx.vocalize('hunter-breath');
+    this.cue(ctx, 'found-player');
+    if (touched) addSpot(this.mem.found, h.pos, 1);
+  }
+
+  private stepAttack(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    this.posture = 'windup';
+    // it tracks what it hears during the wind-up (a lunge), so a player cannot just step aside
+    const b = this.belief;
+    if (b && ctx.time - b.t < 0.5 && b.r < 2) { ctx.moveToward(b.pos, AUDITOR_SPEED.lunge); ctx.faceToward(b.pos); }
+    if (ctx.time - this.modeStart >= ATTACK_WINDUP) {
+      const killed = ctx.strike();
+      if (!killed) {
+        const f = { x: -Math.sin(h.facing), z: -Math.cos(h.facing) };
+        this.belief = { pos: this.snap(ctx, { x: h.pos.x + f.x, z: h.pos.z + f.z }), r: 2.5, t: ctx.time, strong: true };
+        this.startSearch(ctx, false);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ stagger
+  private stepStagger(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    this.posture = 'recoil';
+    const t = now - this.staggerStart;
+    const d = this.staggerDir;
+    if (d && t < 0.35 && !this.pushThrough) ctx.moveToward({ x: h.pos.x + d.x * 2, z: h.pos.z + d.z * 2 }, AUDITOR_SPEED.recoil);
+    else if (this.pushThrough && this.belief) { this.posture = 'lunge'; this.goTo(ctx, this.belief.pos, AUDITOR_SPEED.push); }
+    if (this.belief) ctx.faceToward(this.belief.pos);
+    if (now >= this.staggerEnd) {
+      const b = this.belief;
+      // pushed through a volley: if it can hear the shooter right there, it goes straight for the strike
+      if (this.pushThrough && b && now - b.t < 1 && dist(h.pos, b.pos) < 3) this.startAttack(ctx, false);
+      else this.startFlank(ctx);
+    }
+  }
+
+  // ------------------------------------------------------------------ search
+  private startSearch(ctx: HunterContext, lost: boolean): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    const b = this.belief;
+    const center = b ? b.pos : h.pos;
+    const r = b ? Math.min(agedR(b, now), 12) : 6;
+    if (lost && b) { this.cue(ctx, 'lost-player'); addSpot(this.mem.lost, center, 1); }
+    this.setMode(ctx, 'search');
+    const pts: Vec2[] = [];
+    const learned = [...this.mem.found.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n * 1.5 })), ...this.mem.lost.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n }))]
+      .filter((s) => dist(s.p, center) < 22 && s.n >= 0.9)
+      .sort((a, b2) => b2.n - a.n);
+    for (const s of learned) {
+      if (pts.length >= 2) break;
+      if (pts.some((q) => dist(q, s.p) < 2)) continue;
+      pts.push(this.snap(ctx, s.p));
+    }
+    const spots = ctx.level.def.hidingSpots.filter((s) => dist(s.pos, center) < Math.max(10, r + 5) && !this.isolated(ctx, s.roomId))
+      .sort((a, c) => dist(a.pos, center) - dist(c.pos, center));
+    let added = 0;
+    for (const s of spots) {
+      if (added >= 2) break;
+      if (ctx.random() < 0.35) continue;
+      if (pts.some((q) => dist(q, s.pos) < 2)) continue;
+      pts.push(this.snap(ctx, s.pos)); added++;
+    }
+    // sweep: the centre, then a ring close around it (passes within touch of anyone crouched there), then wider
+    const rest: Vec2[] = [center];
+    const a0 = ctx.random() * Math.PI * 2;
+    const ring = Math.min(2.2, Math.max(1.2, r * 0.4));
+    for (let i = 0; i < 3; i++) rest.push(this.snap(ctx, { x: center.x + Math.cos(a0 + i * 2.1) * ring, z: center.z + Math.sin(a0 + i * 2.1) * ring }));
+    rest.push(this.snap(ctx, this.offset(center, r * 0.8, ctx)));
+    const ordered = [...pts.slice(0, Math.min(2, learned.length)), ...orderNearest(h.pos, [...pts.slice(Math.min(2, learned.length)), ...rest])];
+    this.points = ordered.slice(0, 7);
+    this.searchEnd = now + 30 + ctx.random() * 15;
+    this.pauseUntil = 0;
+    this.goal = this.points[0] ?? null;
+  }
+
+  /** Sweep a whole room (the lift lobby during the finale): a grid of points, nearest first. */
+  private startAreaSearch(ctx: HunterContext, roomId: string): void {
+    const room = ctx.level.def.rooms.find((r) => r.id === roomId);
+    if (!room) { this.startSearch(ctx, false); return; }
+    this.setMode(ctx, 'search');
+    const R = room.rect;
+    const pts: Vec2[] = [];
+    const nx = Math.max(1, Math.round((R.x1 - R.x0) / 3.5)), nz = Math.max(1, Math.round((R.z1 - R.z0) / 3.5));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const p = { x: R.x0 + ((i + 0.5) / nx) * (R.x1 - R.x0) + (ctx.random() - 0.5), z: R.z0 + ((j + 0.5) / nz) * (R.z1 - R.z0) + (ctx.random() - 0.5) };
+      pts.push(this.snap(ctx, p));
+    }
+    this.points = orderNearest(ctx.hunter.pos, pts);
+    this.searchEnd = ctx.time + 30;
+    this.goal = this.points[0] ?? null;
+  }
+
+  private stepSearch(ctx: HunterContext): void {
+    const now = ctx.time;
+    if (now >= this.searchEnd || !this.points.length) {
+      this.cue(ctx, 'give-up');
+      this.leaveFrom = this.belief ? { ...this.belief.pos } : { ...ctx.hunter.pos };
+      this.leaveUntil = now + 45;
+      this.belief = null;
+      this.vocalPhase = false; this.phaseUntil = now + 25 + ctx.random() * 25; // and goes quiet
+      this.startRoam(ctx);
+      return;
+    }
+    if (now < this.pauseUntil) {
+      this.posture = 'listening';
+      return;
+    }
+    if (this.pauseUntil > 0) { this.pauseUntil = 0; this.points.shift(); if (!this.points.length) return; }
+    this.maybeClick(ctx, 5, 9);
+    const g = this.points[0]!;
+    this.goal = g;
+    if (this.goTo(ctx, g, AUDITOR_SPEED.search) !== 'moving') this.pauseUntil = now + 1.2 + ctx.random() * 1.5;
+  }
+
+  // ------------------------------------------------------------------ no camping
+  /** Points it must not camp: relays the player has thrown (hums) and the lift panel. */
+  private objectivePoints(ctx: HunterContext): Vec2[] {
+    return [...ctx.level.def.relays.map((r) => r.pos), ctx.level.def.lift.panelPos];
+  }
+  private avoidPoints(ctx: HunterContext): Vec2[] {
+    const now = ctx.time;
+    const out: Vec2[] = [];
+    if (this.campPoint && now < this.ignoreWorldUntil) out.push(this.campPoint);
+    for (const r of ctx.level.def.relays) if (this.humVisited[r.id] !== undefined && now - this.humVisited[r.id]! < 90) out.push(r.pos);
+    return out;
+  }
+
+  private campGuard(ctx: HunterContext, dt: number): void {
+    const h = ctx.hunter;
+    let near: Vec2 | null = null;
+    for (const p of this.objectivePoints(ctx)) if (dist(p, h.pos) < CAMP_RADIUS) near = p;
+    if (!near || ctx.time - this.lastPlayerHeard < 0.05) { this.campTimer = 0; return; }
+    this.campTimer += dt;
+    if (this.campTimer > CAMP_LIMIT && (h.mode !== 'roam' || this.sub !== 'leave') && h.mode !== 'staggered' && h.mode !== 'attack' && h.mode !== 'charge') {
+      this.campPoint = near;
+      this.ignoreWorldUntil = ctx.time + 30;
+      this.setMode(ctx, 'roam', 'leave');
+      // leave: a destination well away from it
+      let g = this.pickRoamGoal(ctx);
+      for (let i = 0; i < 6 && dist(g, near) < CAMP_RADIUS + 10; i++) g = this.pickRoamGoal(ctx);
+      this.goal = g;
+      this.cue(ctx, 'give-up');
+    }
+  }
+
+  // ------------------------------------------------------------------ head + movement helpers
+  private updateHead(ctx: HunterContext, dt: number): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    let want = h.facing;
+    if (this.lookAt && now < this.lookUntil) {
+      want = yawOf({ x: this.lookAt.x - h.pos.x, z: this.lookAt.z - h.pos.z });
+      // the body follows the dish after a beat when it is not walking somewhere
+      const still = Math.hypot(h.vel.x, h.vel.z) < 0.3;
+      if (still && now - this.lookSince > 0.4 && h.mode !== 'attack' && h.mode !== 'staggered' && h.mode !== 'charge') ctx.faceToward(this.lookAt);
+    } else if (this.posture === 'listening') {
+      want = h.facing + Math.sin(now * 0.9) * 0.9;
+    }
+    const rel = Math.max(-1.9, Math.min(1.9, wrapAngle(want - h.facing)));
+    const target = h.facing + rel;
+    const diff = wrapAngle(target - this.head);
+    const maxTurn = 9 * dt;
+    this.head = wrapAngle(this.head + Math.max(-maxTurn, Math.min(maxTurn, diff)));
+    h.headYaw = this.head;
+  }
+
+  /** Rooms only reachable through locked doors (the lift car before it arrives). */
+  private isolated(ctx: HunterContext, roomId: string): boolean {
+    if (!roomId) return false;
+    const def = ctx.level.def;
+    let any = false;
+    for (const d of def.doorways) {
+      if (d.a !== roomId && d.b !== roomId) continue;
+      any = true;
+      const st = ctx.world.doors.find((s) => s.doorwayId === d.id);
+      if (!st || !st.locked) return false;
+    }
+    return any;
+  }
+
+  /** Never path into a room behind a locked door, never lean on a locked door. */
+  private sanitize(ctx: HunterContext, g: Vec2): Vec2 {
+    for (const st of ctx.world.doors) {
+      if (!st.locked) continue;
+      const fr = ctx.level.doorFrames[st.index]!;
+      const dw = ctx.level.def.doorways[st.index]!;
+      const mid = { x: (fr.a.x + fr.b.x) / 2, z: (fr.a.z + fr.b.z) / 2 };
+      const room = roomAt(ctx.level, g)?.id ?? '';
+      const inside = room === dw.a ? this.isolated(ctx, dw.a) : room === dw.b ? this.isolated(ctx, dw.b) : false;
+      if (inside || dist(g, mid) < 1.6) {
+        const toward = this.isolated(ctx, dw.b) ? -1 : 1; // normal points a -> b
+        return this.snap(ctx, { x: mid.x - fr.normal.x * 1.8 * toward, z: mid.z - fr.normal.z * 1.8 * toward });
+      }
+    }
+    return g;
+  }
+
+  private goTo(ctx: HunterContext, goal: Vec2, speed: number, repathEvery = 2): 'moving' | 'arrived' | 'fail' {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    const g = this.sanitize(ctx, goal);
+    if (dist(h.pos, g) < 0.6) { this.path = null; return 'arrived'; }
+    if (!this.path || !this.pathGoal || dist(this.pathGoal, g) > 0.75 || now >= this.repathAt) {
+      this.path = ctx.findPath(h.pos, g);
+      this.pathGoal = { ...g };
+      this.repathAt = now + repathEvery;
+      if (!this.path) return 'fail';
+    }
+    while (this.path.length && dist(h.pos, this.path[0]!) < 0.4) this.path.shift();
+    if (!this.path.length) return 'arrived';
+    if (dist(h.pos, this.progPos) > 0.3) { this.progPos = { ...h.pos }; this.progT = now; this.stuck = 0; }
+    if (now - this.progT > 2.5) {
+      this.progT = now; this.path = null;
+      if (++this.stuck >= 2) { this.stuck = 0; return 'fail'; }
+      return 'moving';
+    }
+    ctx.moveToward(this.path[0]!, speed);
+    return 'moving';
+  }
+
+  // ------------------------------------------------------------------ memory
+  serialize(): JsonValue { return toJson(this.mem); }
+  deserialize(data: JsonValue): void {
+    const m = parseMemory(data);
+    this.mem = m ? decayForNewNight(m) : emptyMemory();
+    this.priorRooms = { ...this.mem.rooms };
+  }
+  /** read-only view for tests / debug */
+  get memory(): Readonly<MemoryData> { return this.mem; }
+  get beliefState(): Readonly<Belief> | null { return this.belief; }
+}
+
+function pathLen(from: Vec2, path: Vec2[]): number {
+  let L = 0, a = from;
+  for (const p of path) { L += dist(a, p); a = p; }
+  return L;
+}
+
+function orderNearest(from: Vec2, pts: Vec2[]): Vec2[] {
+  const left = [...pts];
+  const out: Vec2[] = [];
+  let at = from;
+  while (left.length) {
+    let bi = 0;
+    for (let i = 1; i < left.length; i++) if (dist(at, left[i]!) < dist(at, left[bi]!)) bi = i;
+    at = left.splice(bi, 1)[0]!;
+    out.push(at);
+  }
+  return out;
+}

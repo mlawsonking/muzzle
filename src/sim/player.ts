@@ -8,7 +8,7 @@ import { clamp, closestOnSegment, forwardOf, rightOf, wrapAngle } from './math';
 import { emitSound, FOOTSTEP_LOUDNESS } from './sound';
 import type { Input, InteractKind, PlayerState, SimEvent, Vec2, World } from './types';
 import { WEAPONS } from './weapons';
-import { liftCall, setDoor, throwRelay } from './world-actions';
+import { liftCall, resolveBodyContact, setDoor, throwRelay } from './world-actions';
 
 export function createPlayer(world: Pick<World, 'level'>): PlayerState {
   const sp = world.level.def.playerSpawn;
@@ -49,7 +49,8 @@ export function updatePlayerMovement(world: World, input: Input, events: SimEven
   if (al > maxA) { p.vel.x += (ax / al) * maxA; p.vel.z += (az / al) * maxA; } else { p.vel.x = tvx; p.vel.z = tvz; }
 
   const before = p.pos;
-  const after = col.moveCircle(before, { x: p.vel.x * DT, z: p.vel.z * DT }, p.radius);
+  let after = col.moveCircle(before, { x: p.vel.x * DT, z: p.vel.z * DT }, p.radius);
+  after = resolveBodyContact(world, after, before, p.radius, world.hunters.map((h) => ({ p: h.pos, r: h.radius })));
   const moved = Math.hypot(after.x - before.x, after.z - before.z);
   p.vel = { x: (after.x - before.x) / DT, z: (after.z - before.z) / DT };
   p.pos = after;

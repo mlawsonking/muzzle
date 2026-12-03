@@ -11,7 +11,11 @@ export { NavGrid, NAV_CELL, findPath } from './nav';
 export { SoundGraph } from './soundgraph';
 export { hitscan } from './gun';
 export { findInteractTarget } from './player';
-export { StubBrain, defaultBrainFactory, createHunterState, type BrainFactory } from './hunter';
+export {
+  StubBrain, AuditorBrain, defaultBrainFactory, createHunterState, type BrainFactory,
+  AUDITOR_SPEED, AUDITOR_MAX_SPEED, CHARGE_WINDUP, ATTACK_WINDUP, CAMP_RADIUS, CAMP_LIMIT, STEP_DB,
+  describeMemory, parseMemory, MEMORY_VERSION, STAGGER_FLOOR, STAGGER_FRESH, classifyCadence, type MemoryData, type CadenceClass,
+} from './hunter';
 export { hashWorld, snapshot, fnv1a } from './hash';
 export { Rng, mixSeed, nextRandom } from './rng';
 export * as vmath from './math';

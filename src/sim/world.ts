@@ -9,7 +9,7 @@ import { createPlayer, updateInteraction, updatePlayerMovement } from './player'
 import { mixSeed, nextRandom } from './rng';
 import { emitSound, propagate, syncDoors } from './sound';
 import type { HunterBrain, HunterContext, HunterMode, HunterState, Input, JsonValue, LevelDef, SimEvent, Vec2, World } from './types';
-import { killPlayer, objectiveEvent, setDoor } from './world-actions';
+import { killPlayer, objectiveEvent, resolveBodyContact, setDoor } from './world-actions';
 
 export interface WorldOptions {
   seed: number;
@@ -85,6 +85,7 @@ function makeContext(world: World, h: HunterState, events: SimEvent[]): HunterCo
       const ev = emitSound(world, kind, { x: h.pos.x, y: h.height - 0.2, z: h.pos.z }, 'hunter', h.id);
       events.push({ type: 'sound', tick: world.tick, sound: ev });
     },
+    cue: (cue) => { events.push({ type: 'hunter-cue', tick: world.tick, hunterId: h.id, cue }); },
     strike: () => {
       const ev = emitSound(world, 'hunter-strike', { x: h.pos.x, y: 1.4, z: h.pos.z }, 'hunter', h.id);
       events.push({ type: 'sound', tick: world.tick, sound: ev });
@@ -116,7 +117,7 @@ function integrateHunter(world: World, h: HunterState, events: SimEvent[]): void
   // open unlocked closed doors in the way (loud)
   if (dv.x !== 0 || dv.z !== 0) {
     for (const d of world.doors) {
-      if (d.open) continue;
+      if (d.open || d.locked) continue; // never batter a locked door (the lift): it just walks into it
       const fr = world.level.doorFrames[d.index]!;
       const c = closestOnSegment(h.pos, fr.a, fr.b);
       const dd = Math.hypot(h.pos.x - c.x, h.pos.z - c.z);
@@ -126,9 +127,19 @@ function integrateHunter(world: World, h: HunterState, events: SimEvent[]): void
   const ax = dv.x - h.vel.x, az = dv.z - h.vel.z;
   const al = Math.hypot(ax, az), maxA = HUNTER_ACCEL * DT;
   if (al > maxA) { h.vel.x += (ax / al) * maxA; h.vel.z += (az / al) * maxA; } else { h.vel.x = dv.x; h.vel.z = dv.z; }
-  if (h.mode === 'staggered') { h.vel.x *= 0.8; h.vel.z *= 0.8; }
+  // staggered bodies are heavy and slow, unless the brain says it is pushing through the hits (posture 'lunge')
+  if (h.mode === 'staggered' && h.posture !== 'lunge') { h.vel.x *= 0.8; h.vel.z *= 0.8; }
   const before = h.pos;
-  const after = col.moveCircle(before, { x: h.vel.x * DT, z: h.vel.z * DT }, h.radius);
+  let after = col.moveCircle(before, { x: h.vel.x * DT, z: h.vel.z * DT }, h.radius);
+  after = resolveBodyContact(world, after, before, h.radius, world.player.alive ? [{ p: world.player.pos, r: world.player.radius }] : []);
+  // wall sliding can de-penetrate a hair further than requested: never exceed the requested step (speed caps are exact)
+  const req = Math.hypot(h.vel.x, h.vel.z) * DT, got = Math.hypot(after.x - before.x, after.z - before.z);
+  if (got > req && got > 0) {
+    const k = (req / got) * 0.995;
+    const again = col.moveCircle(before, { x: h.vel.x * DT * k, z: h.vel.z * DT * k }, h.radius);
+    if (Math.hypot(again.x - before.x, again.z - before.z) <= req) after = again;
+    else after = { ...before };
+  }
   const moved = Math.hypot(after.x - before.x, after.z - before.z);
   h.vel = { x: (after.x - before.x) / DT, z: (after.z - before.z) / DT };
   h.pos = after;
@@ -145,12 +156,13 @@ function integrateHunter(world: World, h: HunterState, events: SimEvent[]): void
     const room = roomAt(world.level, h.pos);
     const speed = moved / DT;
     const material = room ? room.acoustics.floor : 'concrete';
-    const offset = 10 * Math.log10(Math.max(0.3, speed) / 1.5) + (material === 'water' ? 10 : material === 'grate' ? 5 : 0);
+    const offset = 10 * Math.log10(Math.max(0.3, speed) / 1.5) + (material === 'water' ? 10 : material === 'grate' ? 5 : 0) + (h.stepDb ?? 0);
     const ev = emitSound(world, 'hunter-step', { x: h.pos.x, y: 0, z: h.pos.z }, 'hunter', h.id, { offsetDb: offset, material });
     events.push({ type: 'sound', tick: world.tick, sound: ev });
   }
   const r = roomAt(world.level, h.pos);
   h.roomId = r ? r.id : h.roomId;
+  if (h.moveSpeed !== undefined) h.moveSpeed = Math.hypot(h.vel.x, h.vel.z);
   h.desiredVel = { x: 0, z: 0 };
   h.faceTarget = null;
 }

@@ -39,4 +39,6 @@ export interface BotObservation {
 export interface Bot {
   readonly name: string;
   act(obs: BotObservation): Input;
+  /** optional: what the bot is doing right now (recorded at death, e.g. 'hiding', 'freeze') */
+  state?(): string;
 }

@@ -1,33 +1,99 @@
 /**
- * Headless batch runner: npm run sim -- --runs 50 --bot objective [--seed 1] [--max 1500]
+ * Headless batch runner.
+ *   npm run sim -- --runs 100 --bot cautious [--seed 1] [--max 1500] [--brain auditor|stub] [--verbose]
+ *   npm run sim -- --runs 50 --bot cautious --nights 10      (each seed plays 10 consecutive nights carrying memory)
+ * Bots: cautious | runner | hider | hider:<spotId> | random | objective | objective-walk
  */
-import { makeBot, runEpisode, type EpisodeResult } from '../src/bot';
+import { makeBot, runEpisode, runNights, type EpisodeResult } from '../src/bot';
+import { describeMemory, StubBrain } from '../src/sim';
 
 function arg(name: string, def: string): string {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1]! : def;
 }
 const runs = Number(arg('runs', '20'));
-const botName = arg('bot', 'objective');
+const botName = arg('bot', 'cautious');
 const seed0 = Number(arg('seed', '1'));
 const maxSeconds = Number(arg('max', '1500'));
+const nights = Number(arg('nights', '1'));
+const brainName = arg('brain', 'auditor');
+const verbose = process.argv.includes('--verbose');
 
-const results: EpisodeResult[] = [];
-const t0 = performance.now();
-for (let i = 0; i < runs; i++) {
-  const seed = seed0 + i;
-  const r = runEpisode(makeBot(botName, seed), { seed, maxSeconds });
-  results.push(r);
-  if (process.argv.includes('--verbose')) console.log(`seed ${seed}: ${r.outcome} at ${r.time.toFixed(1)}s relays=${r.relays} shots=${r.shots} hits=${r.hunterHits}`);
+const median = (xs: number[]): number => quant(xs, 0.5);
+function quant(xs: number[], q: number): number {
+  if (!xs.length) return NaN;
+  const s = [...xs].sort((a, b) => a - b);
+  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
 }
-const ms = performance.now() - t0;
-const median = (xs: number[]): number => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
-const wins = results.filter((r) => r.outcome === 'won');
-const deaths = results.filter((r) => r.outcome === 'dead');
-const fmt = (s: number): string => (Number.isFinite(s) ? `${Math.floor(s / 60)}m${(s % 60).toFixed(0).padStart(2, '0')}s` : 'n/a');
-console.log(`bot=${botName} runs=${runs} seeds=${seed0}..${seed0 + runs - 1} (${(ms / 1000).toFixed(1)}s wall)`);
-console.log(`win rate      ${((wins.length / runs) * 100).toFixed(1)}% (${wins.length}/${runs})`);
-console.log(`deaths        ${deaths.length}   timeouts ${runs - wins.length - deaths.length}`);
-console.log(`median time   all ${fmt(median(results.map((r) => r.time)))}   wins ${fmt(median(wins.map((r) => r.time)))}`);
-console.log(`shots         total ${results.reduce((a, r) => a + r.shots, 0)}  median ${median(results.map((r) => r.shots))}  hunter hits ${results.reduce((a, r) => a + r.hunterHits, 0)}`);
-console.log(`relays        median ${median(results.map((r) => r.relays))}  lift called in ${results.filter((r) => r.liftCalled).length} runs`);
+const fmt = (s: number): string => (Number.isFinite(s) ? `${Math.floor(s / 60)}m${Math.round(s % 60).toString().padStart(2, '0')}s` : 'n/a');
+const pct = (a: number, b: number): string => `${b ? ((a / b) * 100).toFixed(1) : '0.0'}% (${a}/${b})`;
+const count = (xs: (string | null)[]): string => {
+  const m = new Map<string, number>();
+  for (const x of xs) m.set(x ?? '-', (m.get(x ?? '-') ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || '-';
+};
+
+function report(label: string, results: EpisodeResult[]): void {
+  const n = results.length;
+  const wins = results.filter((r) => r.outcome === 'won');
+  const deaths = results.filter((r) => r.outcome === 'dead');
+  console.log(`-- ${label}`);
+  console.log(`win rate      ${pct(wins.length, n)}   deaths ${deaths.length}   timeouts ${n - wins.length - deaths.length}`);
+  console.log(`time          all median ${fmt(median(results.map((r) => r.time)))}  p90 ${fmt(quant(results.map((r) => r.time), 0.9))}   wins median ${fmt(median(wins.map((r) => r.time)))}  p90 ${fmt(quant(wins.map((r) => r.time), 0.9))}`);
+  if (deaths.length) {
+    console.log(`killed from   ${count(deaths.map((r) => r.killMode))}`);
+    console.log(`bot was       ${count(deaths.map((r) => r.botState))}`);
+    const warn = deaths.map((r) => r.warning);
+    console.log(`warning       median ${median(warn).toFixed(1)}s  min ${Math.min(...warn).toFixed(1)}s   last heard before strike: max ${Math.max(...deaths.map((r) => r.lastHeardBeforeDeath)).toFixed(2)}s`);
+  }
+  console.log(`shots         median ${median(results.map((r) => r.shots))}  hits ${results.reduce((a, r) => a + r.hunterHits, 0)}  staggers ${results.reduce((a, r) => a + r.staggers, 0)}  charges/run ${(results.reduce((a, r) => a + r.charges, 0) / n).toFixed(2)}`);
+  const sil = results.flatMap((r) => r.silences), sil10 = results.flatMap((r) => r.silences10);
+  console.log(`rhythm        silences >=5 s: median ${median(sil).toFixed(0)}s p90 ${quant(sil, 0.9).toFixed(0)}s (${(sil.length / n).toFixed(1)}/run) | silences >=10 s: median ${median(sil10).toFixed(0)}s p90 ${quant(sil10, 0.9).toFixed(0)}s (${(sil10.length / n).toFixed(1)}/run) | hunter audible ${(median(results.map((r) => r.audibleShare)) * 100).toFixed(0)}% of the time`);
+  const fs = results.flatMap((r) => r.foundStates);
+  const hidRuns = results.filter((r) => r.foundStates.includes('hiding')).length;
+  console.log(`touched while ${count(fs)}   (runs found while hiding: ${hidRuns}/${n})`);
+  console.log(`relays        median ${median(results.map((r) => r.relays))}  lift called in ${results.filter((r) => r.liftCalled).length} runs`);
+}
+
+const t0 = performance.now();
+const mk = (seed: number) => () => makeBot(botName, seed);
+if (nights <= 1) {
+  const results: EpisodeResult[] = [];
+  for (let i = 0; i < runs; i++) {
+    const seed = seed0 + i;
+    const r = runEpisode(mk(seed)(), { seed, maxSeconds, ...(brainName === 'stub' ? { brain: new StubBrain() } : {}) });
+    results.push(r);
+    if (verbose) console.log(`seed ${seed}: ${r.outcome} at ${r.time.toFixed(1)}s relays=${r.relays} shots=${r.shots} hits=${r.hunterHits} killMode=${r.killMode} bot=${r.botState} warn=${r.warning.toFixed(1)}`);
+  }
+  console.log(`bot=${botName} brain=${brainName} runs=${runs} seeds=${seed0}..${seed0 + runs - 1} (${((performance.now() - t0) / 1000).toFixed(1)}s wall)`);
+  report('fresh memory', results);
+} else {
+  const perNight: EpisodeResult[][] = Array.from({ length: nights }, () => []);
+  let lastMemory: unknown = null;
+  for (let i = 0; i < runs; i++) {
+    const seed = seed0 + i;
+    const rs = runNights((n) => makeBot(botName, seed + n * 1000), { seed, nights, maxSeconds });
+    rs.forEach((r, n) => perNight[n]!.push(r));
+    lastMemory = rs[rs.length - 1]!.memory;
+    if (verbose) console.log(`seed ${seed}: ${rs.map((r) => (r.outcome === 'won' ? 'W' : r.outcome === 'dead' ? 'x' : 't')).join('')}`);
+  }
+  console.log(`bot=${botName} runs=${runs} x ${nights} nights carrying memory (${((performance.now() - t0) / 1000).toFixed(1)}s wall)`);
+  for (let n = 0; n < nights; n++) {
+    const w = perNight[n]!.filter((r) => r.outcome === 'won').length;
+    console.log(`night ${String(n + 1).padStart(2)}  win ${pct(w, runs)}  median ${fmt(median(perNight[n]!.map((r) => r.time)))}`);
+  }
+  // control: the last night's seeds and bots again, with a fresh (empty) memory, so the comparison is seed-for-seed
+  const control: EpisodeResult[] = [];
+  for (let i = 0; i < runs; i++) {
+    const seed = seed0 + i + (nights - 1) * 1000;
+    control.push(runEpisode(makeBot(botName, seed), { seed, maxSeconds }));
+  }
+  const wLast = perNight[nights - 1]!.filter((r) => r.outcome === 'won').length, wCtl = control.filter((r) => r.outcome === 'won').length;
+  console.log(`night ${nights} with memory ${pct(wLast, runs)}  vs  same seeds, fresh memory ${pct(wCtl, runs)}`);
+  report('night 1', perNight[0]!);
+  report(`night ${nights} (memory carried)`, perNight[nights - 1]!);
+  report(`night ${nights} seeds, fresh memory (control)`, control);
+  console.log('memory after the last night (last seed):');
+  for (const l of describeMemory(lastMemory)) console.log(`  ${l}`);
+}
