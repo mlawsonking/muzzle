@@ -204,17 +204,17 @@ const hidingSpots: HidingSpotDef[] = [
 
 const L = (id: string, roomId: string, x: number, y: number, z: number, color: LedDef['color'], blinkPeriod: number): LedDef => ({ id, roomId, pos: { x, y, z }, color, blinkPeriod });
 const leds: LedDef[] = [
-  L('led_lift_panel', 'lobby', 3.03, 1.45, 25.2, 'red', 0),
-  L('led_spine_mid', 'spine', 33.5, 2.6, 26.03, 'green', 0),
-  L('led_spine_east', 'spine', 55.97, 2.4, 28.2, 'amber', 2.0),
+  L('led_lift_panel', 'lobby', 3.06, 1.45, 25.2, 'red', 0),
+  L('led_spine_mid', 'spine', 33.5, 2.6, 26.06, 'green', 0),
+  L('led_spine_east', 'spine', 55.94, 2.4, 28.2, 'amber', 2.0),
   L('led_server', 'server', 36.6, 1.8, 13.9, 'green', 0.7),
   L('led_control', 'control', 49, 1.1, 12.4, 'blue', 0),
   L('led_hall', 'machine_hall', 58.5, 4.05, 18.5, 'red', 1.5),
-  L('led_ante', 'antechamber', 32, 2.3, 29.03, 'red', 0),
-  L('led_flood', 'flooded_hall', 44.03, 2.2, 42, 'amber', 3.0),
-  L('led_ncorr', 'north_corridor', 7, 2.4, 9.03, 'green', 0),
+  L('led_ante', 'antechamber', 32, 2.3, 29.06, 'red', 0),
+  L('led_flood', 'flooded_hall', 44.06, 2.2, 42, 'amber', 3.0),
+  L('led_ncorr', 'north_corridor', 7, 2.4, 9.06, 'green', 0),
   L('led_radio', 'radio', 36, 1.0, 2.35, 'amber', 0.9),
-  L('led_lockers', 'lockers', 15, 2.2, 29.03, 'green', 0),
+  L('led_lockers', 'lockers', 15, 2.6, 29.06, 'green', 0),
 ];
 
 export const LEVEL_M1: LevelDef = {
