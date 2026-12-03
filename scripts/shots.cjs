@@ -38,7 +38,9 @@ function serve() {
 }
 
 const LOCATIONS = [
-  { name: 'spine', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [17.0, 26.75] },
+  { name: 'spine', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [37.6, 27.3] },
+  { name: 'spine-8m', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: -0.03, hunter: [20.6, 27.0] },
+  { name: 'spine-2m', x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: 0.05, hunter: [14.6, 27.5] },
   { name: 'machine-hall', x: 53.2, z: 24.6, yaw: -0.85, pitch: 0.06, hunter: [55.4, 19.5] },
   { name: 'anechoic', x: 27.4, z: 37.4, yaw: -2.25, pitch: 0.02 },
   { name: 'flooded', x: 45.2, z: 41.0, yaw: -2.2, pitch: -0.1 },

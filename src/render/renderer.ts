@@ -30,6 +30,18 @@ export interface FlashSample { core: number; ember: number }
  * 150-250 ms orange ember tail (gas/smoke glow).
  * Reduced: 30 % peak, 3-frame attack (50 ms), long soft decay, longer dim tail (~1.2 s).
  */
+/** The spot's projected colour: hot neutral-white core, amber only at the fringe, slightly ragged. */
+function spotGradient(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgb(255,255,255)'); gr.addColorStop(0.45, 'rgb(250,248,244)');
+  gr.addColorStop(0.75, 'rgb(240,205,160)'); gr.addColorStop(1, 'rgb(200,120,60)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function flashCurve(age: number, reduced: boolean): FlashSample {
   if (!(age >= 0) || age > 2.0) return { core: 0, ember: 0 };
   if (!reduced) {
@@ -60,13 +72,20 @@ class FlashGovernor {
   allowed(t: number): boolean { return t - this.last >= 1 / 3 + 1e-3; }
 }
 
-const PEAK = 38;             // candela at the core peak
-/** a touch gentler than inverse-square (keep in sync with LC_DECAY): the flash still dies fast but reaches a room's far wall */
-const DECAY = 1.7;
-const FILL = 0.6;            // near fill (gun, hands): unshadowed, so kept small
-const CORE_COLOR = new THREE.Color(0xfff1df);
-const EMBER_COLOR = new THREE.Color(0xff7a30);
-const REDUCED_CORE = new THREE.Color(0xf2d6b4);
+/**
+ * A small, violent source: inverse-square, blown out within 2-3 m, a strong read to ~8-10 m, a
+ * suggestion at ~18 m, black beyond (keep DECAY in sync with LC_DECAY in lightcommon.ts).
+ */
+const PEAK = 85;            // candela at the core peak
+const DECAY = 2;
+/** camera-space offset of the shadow-casting source from the muzzle, so near props and frames throw
+ *  visible hard shadows instead of hiding them exactly behind themselves */
+const LIGHT_OFFSET = new THREE.Vector3(0.3, -0.12, 0.05);
+const VM_FOV = 50;
+const FILL = 0.05;            // near fill (gun, hands): unshadowed, so kept small
+const CORE_COLOR = new THREE.Color(0xf4f6ff);
+const EMBER_COLOR = new THREE.Color(0xff9a4a);
+const REDUCED_CORE = new THREE.Color(0xe8ddd0);
 const REDUCED_EMBER = new THREE.Color(0xcf9a6a);
 
 const TIER = {
@@ -86,7 +105,7 @@ function roomAir(r: RoomDef | null): { haze: number; mist: number; motes: number
     case 'utility': return { haze: 0.013, mist: r.id === 'coolant' ? 0.012 : 0, motes: 0.05, cold: r.id === 'coolant' };
     case 'closet': return { haze: 0.01, mist: 0.015, motes: 0.03, cold: true };
     case 'storage': return { haze: 0.012, mist: 0, motes: 0.08, cold: false };
-    case 'corridor': return { haze: 0.007, mist: 0, motes: 0.05, cold: false };
+    case 'corridor': return { haze: 0.005, mist: 0, motes: 0.05, cold: false };
     default: return { haze: 0.008, mist: 0, motes: 0.045, cold: false };
   }
 }
@@ -170,6 +189,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   let impactShot: ShotInfo | null = null;
   let pendingSmoke = 0;
   const muzzle = new THREE.Vector3();
+  const tmpOff = new THREE.Vector3();
+  const muzzleTrue = new THREE.Vector3();
   const camDir = new THREE.Vector3();
   const tmpV = new THREE.Vector3();
 
@@ -214,7 +235,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     spot.shadow.normalBias = 0.025;
     spot.shadow.camera.near = 0.08;
     spot.shadow.camera.far = 35;
-    spot.shadow.radius = 1.5;
+    spot.shadow.radius = 1;
+    spot.map = spotGradient();
     scene.add(spot, spot.target);
     const fill = new THREE.PointLight(0xffffff, 0, 2.0, DECAY);
     const impact = new THREE.PointLight(0xffa050, 0, 3, 2);
@@ -418,6 +440,15 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     if (kick.z) { camera.position.addScaledVector(camDir, -kick.z); camera.updateMatrixWorld(); }
     vm.object.visible = deathAt < 0; // the gun is gone the moment it has you
     vm.muzzleWorld(muzzle);
+    // the viewmodel is drawn with its own narrower projection: move the muzzle to where it APPEARS,
+    // so smoke, the flame and the light all come out of the barrel the player sees
+    muzzleTrue.copy(muzzle);
+    {
+      const cs = muzzle.clone().applyMatrix4(camera.matrixWorldInverse);
+      const k = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((VM_FOV * Math.PI) / 360);
+      cs.x *= k; cs.y *= k;
+      muzzle.copy(cs.applyMatrix4(camera.matrixWorld));
+    }
     if (deathAt >= 0) muzzle.copy(camera.position).addScaledVector(camDir, 0.35).add(new THREE.Vector3(0, -0.25, 0));
     if (!Number.isFinite(muzzle.x)) muzzle.copy(camera.position).addScaledVector(camDir, 0.4);
     if (lightDebug) muzzle.add(new THREE.Vector3(-1.2, 0.9, 0).applyQuaternion(camera.quaternion));
@@ -450,12 +481,12 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     spot.angle = Math.min(1.45, (halfDiag + 0.15) * (reduced ? 0.85 : 1));
     spot.penumbra = reduced ? 0.6 : 0.35;
     spot.distance = reduced ? 18 : 35;
-    spot.position.copy(muzzle);
+    spot.position.copy(muzzle).add(tmpOff.copy(LIGHT_OFFSET).applyQuaternion(camera.quaternion));
     spot.target.position.copy(muzzle).addScaledVector(camDir, 10);
     spot.target.updateMatrixWorld();
     spot.color.setRGB(col.x, col.y, col.z).multiplyScalar(energy > 0 ? 1 / energy : 0);
     spot.intensity = lightOn ? PEAK * energy : 0;
-    st.fill.position.copy(muzzle).addScaledVector(camDir, -0.05);
+    st.fill.position.copy(muzzleTrue).addScaledVector(camDir, 0.12); // lights the gun the player sees (drawn with its own projection)
     st.fill.color.copy(spot.color);
     st.fill.intensity = lightOn ? FILL * energy * (reduced ? 0.7 : 1) : 0;
     // impact glow at the hit point, on the same timeline as the flash (no extra flashes)
@@ -468,7 +499,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
 
     // custom-shader view of the light
     const lu = lightUniforms;
-    lu.uLPos.value.copy(muzzle);
+    lu.uLPos.value.copy(spot.position);
     lu.uLDir.value.copy(camDir);
     lu.uLColor.value.set(col.x, col.y, col.z).multiplyScalar(lightOn ? PEAK : 0);
     lu.uLCosOuter.value = Math.cos(spot.angle);
@@ -527,7 +558,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const pl = world.player;
     const mouth = tmpV.copy(camera.position).add(new THREE.Vector3(0, -0.08, 0));
     st.fx.breathe(fxDt, air.cold && pl.alive, 1 + (1 - pl.stamina) * 1.6 + (pl.mode === 'run' ? 0.8 : 0), mouth, camDir.clone().setY(0).normalize());
-    st.fx.update(fxDt, camera, { core: fs.core, reduced, muzzle, dir: camDir, visible: lightOn && (newShot || shotAge < 0.05 || deathFlash || deathFlashUsed), variant: w.shotsFired % 4, scale: reduced ? 0.07 : 0.13 });
+    st.fx.update(fxDt, camera, { core: fs.core, reduced, muzzle, dir: camDir, visible: lightOn && (newShot || shotAge < 0.05 || deathFlash || deathFlashUsed), variant: w.shotsFired % 4, scale: reduced ? 0.035 : 0.06 });
     if (st.water) {
       const wr = st.water.rect;
       st.water.active = cx > wr.x0 - 12 && cx < wr.x1 + 12 && cz > wr.z0 - 12 && cz < wr.z1 + 12;
@@ -560,7 +591,9 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // viewmodel: same view, depth squashed into the first 4 % of the range so it never clips into a
     // wall, while the world's depth survives for the haze (and marks gun pixels for the afterimage)
     vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
-    vmCam.projectionMatrix.copy(camera.projectionMatrix).premultiply(DEPTH_SQUASH);
+    vmCam.projectionMatrix.makePerspective(-1, 1, 1, -1, 0.01, 10);
+    { const t = 0.01 * Math.tan((VM_FOV * Math.PI) / 360); vmCam.projectionMatrix.makePerspective(-t * camera.aspect, t * camera.aspect, t, -t, 0.01, 10); }
+    vmCam.projectionMatrix.premultiply(DEPTH_SQUASH);
     vmCam.projectionMatrixInverse.copy(vmCam.projectionMatrix).invert();
     vmCam.layers.set(1);
     gl.render(st.scene, vmCam);
@@ -603,7 +636,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     post.composite(gl, {
       exposure, bloomStr: reduced ? 0.03 : 0.08, dirtStr: reduced ? 0 : 0.6 * fs.core, ca: reduced ? 0.0 : 0.002 + 0.008 * fs.core, hazeOn,
       sceneGain: sceneCut, memVisible: memAge < 4.5 ? memVisible : 0, memAge, memReproj: reproj, reduced,
-      curCam: camera, memQuat, memTan, grain: 0.032, gamma: settings.gamma, vignette: 0.38, tonemap: 0, fullbright,
+      curCam: camera, memQuat, memTan, grain: 0.032, gamma: settings.gamma, vignette: 0.5, tonemap: 1, fullbright,
     });
 
     // ---- stats

@@ -68,12 +68,16 @@ ${NOISE_GLSL}
 // disc 30 m down a corridor still reads while a close one does not blow out.
 vec3 cr_retro(vec3 L, vec3 col, vec3 N, vec3 V){
   if (vRetro <= 0.001) return vec3(0.0);
-  float lobe = pow(max(dot(L, V), 0.0), 40.0);
+  float lobe = pow(max(dot(L, V), 0.0), 12.0);
   vec3 irr = col * (0.35 + 0.65 * max(dot(N, L), 0.0));
   float e = dot(irr, vec3(0.3, 0.59, 0.11));
   if (e <= 0.0) return vec3(0.0);
-  float k = 2.8 * e / (e + 0.035);
-  return irr / e * k * lobe * vRetro * vec3(0.92, 0.88, 0.8) * (0.45 + 0.55 * max(dot(N, V), 0.0));
+  // near-constant apparent brightness from 2 m to 30 m: a pale, cold disc that never clips to white
+  float k = 0.28 * e / (e + 0.0025);
+  // the lining: fibrous radial texture and concentric growth, so it reads as tissue, not a lamp
+  float r = length(vBind.xy - vec2(0.0, 2.235));
+  float lining = 0.55 + 0.25 * sin(r * 260.0) * 0.5 + 0.45 * cr_noise(vec3(atan(vBind.y - 2.235, vBind.x) * 9.0, r * 60.0, 0.0)) ;
+  return k * lobe * vRetro * lining * vec3(0.74, 0.82, 0.9) * (0.55 + 0.45 * max(dot(N, V), 0.0));
 }
 float cr_height(vec3 p){
   // stretched, striated skin: anisotropic wrinkles plus pores; octaves fade out before they alias

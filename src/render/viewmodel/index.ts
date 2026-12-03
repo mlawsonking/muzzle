@@ -7,6 +7,7 @@
  * glowing through the open action) are visible: that is the HUD.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World, SimEvent } from '../../sim/index';
 import { buildCasing, buildFlame, buildGun, buildHands, createMaterials, GRIP_AXIS, MAG_SEAT, SIGHT_Y, type Quality } from './build';
 
@@ -40,7 +41,43 @@ const wrap = (a: number): number => { while (a > Math.PI) a -= Math.PI * 2; whil
  * Rest pose in camera space: the sight line passes through the eye, so the front dot sits level
  * between the rear pair at the screen centre, where hitscan shots land. Rear sight 29 cm from the eye.
  */
-const REST = new THREE.Vector3(0, -SIGHT_Y, -0.29 + 0.0037);
+/**
+ * Rest pose: drawn by the renderer with its own 50 degree projection. The rear sight sits at ~64 % of
+ * screen height (below centre) so the middle of the frame is clear: the flash is for seeing, not for
+ * looking at the gun. Hands and gun stay in the lower-central quarter; the forearms leave the frame
+ * almost at once.
+ */
+const REST = new THREE.Vector3(0.004, -SIGHT_Y - 0.052, -0.36);
+const VM_SCALE = 0.78;
+
+/** Merge the static meshes of a group by material (gun parts are dozens of tiny pieces). */
+function mergeStatic(g: THREE.Object3D): void {
+  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const c of [...g.children]) {
+    const m = c as THREE.Mesh;
+    if (!m.isMesh || m.children.length) continue;
+    const mat = m.material as THREE.Material;
+    let a = byMat.get(mat); if (!a) byMat.set(mat, (a = [])); a.push(m);
+  }
+  for (const [mat, ms] of byMat) {
+    if (ms.length < 2) continue;
+    const geos = ms.map((m) => {
+      m.updateMatrix();
+      let gg = m.geometry.clone().applyMatrix4(m.matrix);
+      if (gg.index) gg = gg.toNonIndexed();
+      for (const k of Object.keys(gg.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') gg.deleteAttribute(k);
+      if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position!.count * 2), 2));
+      gg.clearGroups();
+      return gg;
+    });
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    for (const m of ms) g.remove(m);
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.renderOrder = Math.max(...ms.map((m) => m.renderOrder));
+    g.add(mesh);
+  }
+}
 
 export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): Viewmodel {
   const quality: Quality = opts.quality;
@@ -76,7 +113,8 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
   gun.add(rackHand);
   handMesh(hands.rack, M.glove, rackHand);
   handMesh(hands.rackSleeve, M.sleeve, rackHand);
-  // muzzle flame + ember
+  mergeStatic(gun); mergeStatic(gunParts.slide); mergeStatic(gunParts.trigger); mergeStatic(gunParts.mag);
+  // muzzle flame: the renderer draws the one flame (a small hot bloom); this one stays hidden
   const flame = buildFlame(M);
   flame.root.position.copy(gunParts.muzzle.position);
   gun.add(flame.root);
@@ -101,7 +139,7 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
   // casings
   const casings: { mesh: THREE.Group; vel: THREE.Vector3; ang: THREE.Vector3; t: number; live: boolean }[] = [];
   const casingGeos: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) { // 2.5 shots/s, 0.8 s flight: two are never all in the air
     const c = buildCasing(M);
     casingGeos.push(...c.geos);
     c.mesh.visible = false;
@@ -110,6 +148,7 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
   }
 
   object.position.copy(REST);
+  object.scale.setScalar(VM_SCALE);
   object.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.onBeforeRender = setFillFromCamera as THREE.Object3D['onBeforeRender']; });
 
   // ---- state
@@ -257,6 +296,7 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
       const emptyGlow = slideLocked || (w.mag === 0 && w.reloading && rt < 1.05) ? 1 : 0;
       M.witness.emissiveIntensity += (emptyGlow * 2.4 - M.witness.emissiveIntensity) * Math.min(1, dt * 12);
       M.witnessHalo.opacity = M.witness.emissiveIntensity * 0.22;
+      gunParts.witnessHalo.visible = M.witnessHalo.opacity > 0.002;
 
       // ---- magazine + left hand
       const seat = MAG_SEAT;
@@ -316,7 +356,7 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
       // tritium is self-lit; nothing to do. Keep the halo subtle when the flash is up.
       M.halo.opacity = w.flash > 0 ? 0.2 : 0.5;
       // ---- flame (two frames), ember glow, muzzle-gas fill
-      flame.root.visible = flameT < 0.034 || emberT < 0.16;
+      flame.root.visible = false;
       for (const l of flame.lobes) if (flameT >= 0.034) l.visible = false;
       if (flameT >= 0.034) flame.core.visible = false;
       const emb = emberT < 0.16 ? Math.pow(1 - emberT / 0.16, 2) : 0;
@@ -324,7 +364,7 @@ export function createViewmodel(opts: { quality: 'low' | 'medium' | 'high' }): V
       M.ember.color.setRGB(1.0, reduced ? 0.38 : 0.5, reduced ? 0.08 : 0.15);
       flame.ember.scale.setScalar((reduced ? 0.04 : 0.07) * (0.6 + emb * 0.6));
       const fl = clamp(w.flash / 0.09, 0, 1);
-      fillIntensity = Math.pow(fl, 0.6) * (reduced ? 0.2 : 0.6);
+      fillIntensity = Math.pow(fl, 0.6) * (reduced ? 0.025 : 0.06);
       M.fill.uFillColor.value.setRGB(1.0, reduced ? 0.6 : 0.72, reduced ? 0.3 : 0.45).multiplyScalar(fillIntensity);
     },
     setSettings(st) { reduced = !!st.reducedFlash; },

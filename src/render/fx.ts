@@ -67,11 +67,11 @@ void main() {
   vec3 light = (lcSpot(wp, 1.0) + lcFill(wp)) * min(1.0, dot(Lv, Lv) / 1.0);
   vec3 alb = kind < 0.5 ? vec3(0.62, 0.6, 0.57) : kind < 1.5 ? vec3(0.55, 0.5, 0.44) : kind < 2.5 ? vec3(0.8, 0.82, 0.85) : vec3(0.08, 0.07, 0.07);
   vLight = light * alb * 0.13;
-  float fadeIn = smoothstep(0.0, 0.04, age);
+  float fadeIn = smoothstep(0.03, 0.14, age); // not formed yet during its own flash
   float dens = kind < 0.5 ? 0.5 : kind < 1.5 ? 0.6 : kind < 2.5 ? 0.35 : 0.6;
   vAlpha = dens * fadeIn * (1.0 - t) * (1.0 - 0.6 * t);
   // incandescent gas only in the first few frames of gun smoke
-  vEmit = kind < 0.5 ? vec3(1.0, 0.45, 0.12) * 6.0 * exp(-age / 0.035) : vec3(0.0);
+  vEmit = kind < 0.5 ? vec3(1.0, 0.55, 0.25) * 1.2 * exp(-age / 0.03) : vec3(0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 const SMOKE_FS = /* glsl */ `
@@ -279,7 +279,7 @@ export class Fx {
     this.flashSprite = new THREE.Sprite(this.flashMat);
     this.flashSprite.visible = false;
     this.flashSprite.renderOrder = 20;
-    this.flashSprite.layers.set(1); // drawn with the viewmodel so it is never clipped by a wall
+    // main pass, no depth test: placed at the muzzle as it appears (see renderer), never clipped by a wall
     this.disposables.push(this.flashTex, this.flashMat);
   }
 
@@ -474,15 +474,15 @@ export class Fx {
 
     // ---- the flash star at the muzzle
     const fs = this.flashSprite;
-    fs.visible = flash.visible && flash.core > 0.04;
+    fs.visible = flash.visible && flash.core > 0.4; // one or two frames, then gone
     if (fs.visible) {
       fs.position.copy(flash.muzzle).addScaledVector(flash.dir, 0.05);
       const s = flash.scale * (0.6 + 0.6 * flash.core);
       fs.scale.set(s, s, s);
       this.flashMat.rotation = flash.variant * 1.7;
       this.flashTex.offset.set((flash.variant % 2) * 0.5, Math.floor((flash.variant % 4) / 2) * 0.5);
-      const k = flash.core * (flash.reduced ? 0.8 : 3.2);
-      this.flashMat.color.setRGB(k, k * (flash.reduced ? 0.8 : 0.85), k * (flash.reduced ? 0.6 : 0.7));
+      const k = flash.core * (flash.reduced ? 0.7 : 7);
+      this.flashMat.color.setRGB(k, k * (flash.reduced ? 0.85 : 0.97), k * (flash.reduced ? 0.7 : 0.93));
     }
     this.hot = hot;
   }

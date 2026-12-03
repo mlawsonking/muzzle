@@ -4,6 +4,7 @@
  * Hands are SDF-modelled (welded fingers, gloves, cuffs, sleeves) with the same mesher as the creature.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   accelerate, add, ellipsoid, frame, len, meshField, mul, norm, roundCone, smoothstep, sphere, sub, vnoise,
   type Field, type Prim, type V3,
@@ -97,18 +98,18 @@ function haloTexture(): THREE.Texture {
 
 export function createMaterials(quality: Quality): Materials {
   const hi = quality !== 'low';
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2c2d30, metalness: 0.85, roughness: 0.36 });
-  if (hi) bumped(steel, `return vm_noise(vec3(p.x * 30.0, p.y * 30.0, p.z * 2400.0)) * (1.0 - smoothstep(0.2, 0.5, fw * 2400.0));`, 0.00025, 'steel');
+  const steel = new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0.9, roughness: 0.22 });
   const polymer = new THREE.MeshStandardMaterial({ color: 0x1b1b1c, metalness: 0.0, roughness: 0.62 });
   // stippled grip below the frame rails (gun space y < -0.04)
-  if (hi) bumped(polymer, `float st = vm_noise(p * 1400.0) * (1.0 - smoothstep(0.2, 0.5, fw * 1400.0)); return st * smoothstep(-0.036, -0.046, p.y) + vm_noise(p * 300.0) * 0.08;`, 0.0016, 'polymer');
   const barrel = new THREE.MeshStandardMaterial({ color: 0x5a5852, metalness: 0.9, roughness: 0.28 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x050505, metalness: 0.2, roughness: 0.8 });
   const brass = new THREE.MeshStandardMaterial({ color: 0xc4954a, metalness: 1.0, roughness: 0.24 });
-  const glove = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, metalness: 0.0, roughness: 0.82 });
-  if (hi) bumped(glove, `float w = sin(p.x * 2600.0) * sin(p.z * 2600.0 + p.y * 2600.0); float n = vm_noise(p * 400.0); return (w * 0.3 * (1.0 - smoothstep(0.2, 0.5, fw * 400.0)) + n * 0.7);`, 0.0007, 'glove');
+  const glove = new THREE.MeshStandardMaterial({ color: 0x232220, metalness: 0.0, roughness: 0.55 });
+  // smooth woven nylon: a low-frequency grain only. The old 2600/m weave bump aliased into moire at
+  // viewmodel distance (sub-pixel frequency through derivative-based bump mapping).
+  if (hi) bumped(glove, `return vm_noise(p * 160.0) * (1.0 - smoothstep(0.3, 0.6, fw * 160.0));`, 0.0005, 'glove');
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2a2c22, metalness: 0.0, roughness: 0.93 });
-  if (hi) bumped(sleeve, `float w = sin(p.x * 1500.0 + p.y * 1500.0) * 0.4 * (1.0 - smoothstep(0.2, 0.5, fw * 1500.0)); return w + vm_noise(p * 120.0) * 0.8;`, 0.0012, 'sleeve');
+  if (hi) bumped(sleeve, `return vm_noise(p * 60.0) * (1.0 - smoothstep(0.3, 0.6, fw * 60.0));`, 0.0012, 'sleeve');
   const tritium = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 1.0, 0.5).multiplyScalar(3.0), toneMapped: false });
   const tritiumRing = new THREE.MeshStandardMaterial({ color: 0xd8d8d0, metalness: 0, roughness: 0.4, emissive: new THREE.Color(0.02, 0.05, 0.025) });
   const witness = new THREE.MeshStandardMaterial({ color: 0xff7a1a, emissive: new THREE.Color(1.0, 0.38, 0.05), emissiveIntensity: 0, roughness: 0.5 });
@@ -202,10 +203,10 @@ export function buildGun(M: Materials): GunParts {
   root.add(trigger);
   const trig: P2[] = [[-0.002, 0.0], [0.004, 0.0], [0.0055, -0.006], [0.0045, -0.013], [0.0015, -0.019], [-0.002, -0.021], [-0.003, -0.019], [0.0, -0.013], [0.001, -0.006], [-0.002, -0.002]];
   mesh(sideExtrude(trig, 0.0055, 0.0006), M.polymer, trigger, 'trigger');
-  mesh(box(0.0018, 0.008, 0.0016, 0, -0.011, 0.002), M.dark, trigger);
+  mesh(box(0.0018, 0.008, 0.0016, 0, -0.011, 0.002), M.polymer, trigger);
 
   // ---- barrel (visible at the port, the muzzle and when the slide is back)
-  const barrel = new THREE.CylinderGeometry(0.0062, 0.0062, 0.146, 20).rotateX(Math.PI / 2).translate(0, 0.0, -0.118);
+  const barrel = new THREE.CylinderGeometry(0.0062, 0.0062, 0.146, 12).rotateX(Math.PI / 2).translate(0, 0.0, -0.118);
   mesh(barrel, M.barrel, root, 'barrel');
   mesh(box(0.0125, 0.0135, 0.046, 0, 0.0048, -0.072), M.barrel, root, 'barrel-hood');
   mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.004, 16).rotateX(Math.PI / 2).translate(0, 0, -0.1905), M.dark, root, 'bore');
@@ -240,13 +241,15 @@ export function buildGun(M: Materials): GunParts {
   const vial = (x: number, y: number, z: number): void => {
     const ring = mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.0006, 16).rotateX(Math.PI / 2).translate(x, y, z + 0.0003), M.tritiumRing, slide);
     void ring;
-    const core = mesh(new THREE.SphereGeometry(0.00155, 12, 10).translate(x, y, z + 0.0006), M.tritium, slide, 'tritium');
+    const core = mesh(new THREE.SphereGeometry(0.00155, 8, 6).translate(x, y, z + 0.0006), M.tritium, slide, 'tritium');
     core.renderOrder = 2;
-    const halo = new THREE.Sprite(M.halo);
-    halo.position.set(x, y, z + 0.0012);
-    halo.scale.setScalar(0.03);
-    halo.renderOrder = 3;
-    slide.add(halo);
+    if (Math.abs(x) < 1e-6) { // one soft halo, on the front dot only (three sprites cost three draws)
+      const halo = new THREE.Sprite(M.halo);
+      halo.position.set(x, y, z + 0.0012);
+      halo.scale.setScalar(0.03);
+      halo.renderOrder = 3;
+      slide.add(halo);
+    }
     dots.push(core);
   };
   vial(-0.0068, yt + 0.0057, -0.0037);
@@ -316,11 +319,13 @@ export function buildCasing(M: Materials): { mesh: THREE.Group; geos: THREE.Buff
   const g2 = new THREE.CylinderGeometry(0.005, 0.0044, 0.0014, 14).translate(0, -0.0095, 0);
   const g3 = new THREE.CircleGeometry(0.0043, 12).rotateX(-Math.PI / 2).translate(0, 0.009, 0);
   const grp = new THREE.Group();
-  const a = new THREE.Mesh(g1, M.brass), b = new THREE.Mesh(g2, M.brass), c = new THREE.Mesh(g3, M.dark);
+  // one mesh per casing (brass body + rim); the dark primer face is folded into the rim
+  const merged = mergeGeometries([g1.toNonIndexed(), g2.toNonIndexed(), g3.toNonIndexed()].map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k); return g; }), false)!;
+  const a = new THREE.Mesh(merged, M.brass);
   (a.material as THREE.Material).side = THREE.DoubleSide;
-  grp.add(a, b, c);
+  grp.add(a);
   grp.traverse((o) => { o.castShadow = false; });
-  return { mesh: grp, geos: [g1, g2, g3] };
+  return { mesh: grp, geos: [g1, g2, g3, merged] };
 }
 
 // ------------------------------------------------------------------ hands (SDF)
@@ -370,7 +375,7 @@ function handPrims(): { right: HandBuild; left: HandBuild; rightSleeve: HandBuil
   const rWrist: V3 = [0.016, -0.076, 0.062];
   cone(R, gripPoint(0.04, 2.4, 0.016), rWrist, 0.024, 0.026, 0.016);
   cone(R, add(rWrist, [0.004, -0.008, 0.016]), add(rWrist, [0.012, -0.026, 0.06]), 0.032, 0.034, 0.008); // cuff
-  cone(RS, add(rWrist, [0.012, -0.028, 0.06]), [0.12, -0.24, 0.42], 0.046, 0.06, 0.02);
+  cone(RS, add(rWrist, [0.012, -0.028, 0.06]), [0.07, -0.2, 0.2], 0.046, 0.055, 0.02);
   // ---- left (support) hand: wraps over the right fingers, thumb forward along the frame
   const LO = 0.0255;
   ell(L, gripPoint(0.045, -1.9, 0.028), [0.017, 0.05, 0.036], 0.012, [GRIP_AXIS.x, GRIP_AXIS.y, GRIP_AXIS.z], [-1, 0, 0.5]);
@@ -382,7 +387,7 @@ function handPrims(): { right: HandBuild; left: HandBuild; rightSleeve: HandBuil
   const lWrist: V3 = [-0.042, -0.08, 0.048];
   cone(L, gripPoint(0.045, -2.2, 0.03), lWrist, 0.025, 0.026, 0.016);
   cone(L, add(lWrist, [-0.006, -0.008, 0.016]), add(lWrist, [-0.018, -0.024, 0.056]), 0.032, 0.034, 0.008);
-  cone(LS, add(lWrist, [-0.018, -0.026, 0.056]), [-0.16, -0.25, 0.4], 0.046, 0.06, 0.02);
+  cone(LS, add(lWrist, [-0.018, -0.026, 0.056]), [-0.11, -0.2, 0.2], 0.046, 0.055, 0.02);
   // ---- left hand, overhand on the slide for the rack: palm over the rear serrations, fingers hooked
   // down the right flank, thumb down the left
   const K = mk(), KS = mk();
@@ -395,7 +400,7 @@ function handPrims(): { right: HandBuild; left: HandBuild; rightSleeve: HandBuil
   const kWrist: V3 = [-0.036, 0.05, 0.03];
   cone(K, [-0.012, 0.038, -0.01], kWrist, 0.024, 0.026, 0.014);
   cone(K, add(kWrist, [-0.008, 0.002, 0.014]), add(kWrist, [-0.026, -0.006, 0.05]), 0.032, 0.034, 0.008);
-  cone(KS, add(kWrist, [-0.026, -0.008, 0.05]), [-0.2, -0.22, 0.34], 0.046, 0.058, 0.02);
+  cone(KS, add(kWrist, [-0.026, -0.008, 0.05]), [-0.14, -0.2, 0.2], 0.046, 0.055, 0.02);
   return { right: R, left: L, rightSleeve: RS, leftSleeve: LS, rack: K, rackSleeve: KS };
 }
 
@@ -419,8 +424,8 @@ export function buildHands(quality: Quality): HandGeos {
   const hit = handCache.get(quality);
   if (hit) return hit;
   const H = handPrims();
-  const h = quality === 'high' ? 0.0021 : quality === 'medium' ? 0.0028 : 0.0038;
-  const gloveDetail = (p: V3, d: number): number => d + 0.0004 * vnoise(p[0] * 90, p[1] * 90, p[2] * 90, 2);
+  const h = quality === 'high' ? 0.0042 : quality === 'medium' ? 0.0046 : 0.0058;
+  const gloveDetail = (p: V3, d: number): number => d + 0.00015 * vnoise(p[0] * 60, p[1] * 60, p[2] * 60, 2);
   const sleeveDetail = (p: V3, d: number): number => {
     // canvas folds bunching toward the cuff
     const fold = Math.sin(p[2] * 95 + 3 * vnoise(p[0] * 30, p[1] * 30, p[2] * 30, 4)) * 0.004 * smoothstep(0.45, 0.1, p[2]);
@@ -429,10 +434,10 @@ export function buildHands(quality: Quality): HandGeos {
   const out = {
     right: meshPrims(H.right, h, gloveDetail),
     left: meshPrims(H.left, h, gloveDetail),
-    rightSleeve: meshPrims(H.rightSleeve, h * 2.2, sleeveDetail),
-    leftSleeve: meshPrims(H.leftSleeve, h * 2.2, sleeveDetail),
+    rightSleeve: meshPrims(H.rightSleeve, h * 3.5, sleeveDetail),
+    leftSleeve: meshPrims(H.leftSleeve, h * 3.5, sleeveDetail),
     rack: meshPrims(H.rack, h, gloveDetail),
-    rackSleeve: meshPrims(H.rackSleeve, h * 2.2, sleeveDetail),
+    rackSleeve: meshPrims(H.rackSleeve, h * 3.5, sleeveDetail),
   };
   handCache.set(quality, out);
   return out;

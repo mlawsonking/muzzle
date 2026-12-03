@@ -24,7 +24,7 @@ export const lightUniforms = {
 
 export const LIGHT_GLSL = /* glsl */ `
 #include <packing>
-#define LC_DECAY 1.7
+#define LC_DECAY 2.0
 uniform vec3 uLPos; uniform vec3 uLDir; uniform vec3 uLColor; uniform float uLCosOuter; uniform float uLCosInner; uniform float uLDist;
 uniform sampler2D uShadowMap; uniform mat4 uShadowMatrix; uniform float uShadowOn;
 uniform vec3 uFPos; uniform vec3 uFColor; uniform float uFDist;

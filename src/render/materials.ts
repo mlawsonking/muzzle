@@ -73,8 +73,8 @@ export function createMaterials(quality: Quality, maxAniso: number): MatLib {
   std('concrete', concrete);
   std('concreteDark', T.concreteWall(S, 12, 0x5d5a55));
   std('pillar', concrete, { color: 0xd0ccc4 });
-  std('panelCorridor', T.paintedPanels(S, 21, 0xb5b09f, 0x3b4a42));
-  std('panelOffice', T.paintedPanels(S, 22, 0xc2bba5, 0x5a5048));
+  std('panelCorridor', T.paintedPanels(S, 21, 0x9fa3a1, 0x34403b));
+  std('panelOffice', T.paintedPanels(S, 22, 0xa9aba4, 0x4c4a46));
   std('panelLift', T.paintedPanels(S, 23, 0x8d9295, 0x50565a));
   std('tile', T.tileWall(S, 31, 0xcfd0c6));
   std('tileMint', T.tileWall(S, 32, 0xa9c4b6));

@@ -561,7 +561,7 @@ export function smokeAtlas(size: number): THREE.CanvasTexture {
   }, false);
 }
 
-/** Muzzle flash star: 4 petal variants in a 2x2 atlas. Bright core, ragged petals. */
+/** Muzzle flame: 4 variants (2x2) of a small irregular hot blob: white core, thin orange rim, soft. */
 export function flashAtlas(size: number): THREE.CanvasTexture {
   return canvasTexture(size, size, (g) => {
     const r = rng(4242);
@@ -569,32 +569,19 @@ export function flashAtlas(size: number): THREE.CanvasTexture {
     for (let q = 0; q < 4; q++) {
       const cx = (q % 2) * half + half / 2, cy = Math.floor(q / 2) * half + half / 2;
       g.save();
-      g.translate(cx, cy);
+      g.beginPath(); g.rect(cx - half / 2, cy - half / 2, half, half); g.clip();
       g.globalCompositeOperation = 'lighter';
-      const petals = 4 + Math.floor(r() * 3);
-      for (let p = 0; p < petals; p++) {
-        const a = (p / petals) * Math.PI * 2 + r() * 0.5;
-        const len = half * (0.22 + r() * 0.25);
-        g.save();
-        g.rotate(a);
-        const grd = g.createLinearGradient(0, 0, len, 0);
-        grd.addColorStop(0, 'rgba(255,240,210,0.9)');
-        grd.addColorStop(0.5, 'rgba(255,170,80,0.45)');
-        grd.addColorStop(1, 'rgba(255,90,20,0)');
-        g.fillStyle = grd;
-        g.beginPath();
-        g.moveTo(0, -half * 0.04);
-        g.quadraticCurveTo(len * 0.5, -half * (0.03 + r() * 0.04), len, 0);
-        g.quadraticCurveTo(len * 0.5, half * (0.03 + r() * 0.04), 0, half * 0.04);
-        g.fill();
-        g.restore();
+      // a few overlapping soft lumps make the outline irregular
+      for (let k = 0; k < 7; k++) {
+        const a = r() * Math.PI * 2, d = r() * half * 0.12;
+        const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.8, rad = half * (0.1 + r() * 0.12);
+        const rim = g.createRadialGradient(x, y, rad * 0.55, x, y, rad);
+        rim.addColorStop(0, 'rgba(255,150,60,0.22)'); rim.addColorStop(1, 'rgba(255,90,20,0)');
+        g.fillStyle = rim; g.fillRect(cx - half / 2, cy - half / 2, half, half);
+        const core = g.createRadialGradient(x, y, 0, x, y, rad * 0.6);
+        core.addColorStop(0, 'rgba(255,255,252,0.55)'); core.addColorStop(0.6, 'rgba(255,246,230,0.25)'); core.addColorStop(1, 'rgba(255,220,180,0)');
+        g.fillStyle = core; g.fillRect(cx - half / 2, cy - half / 2, half, half);
       }
-      const core = g.createRadialGradient(0, 0, 0, 0, 0, half * 0.16);
-      core.addColorStop(0, 'rgba(255,255,245,1)');
-      core.addColorStop(0.4, 'rgba(255,220,160,0.7)');
-      core.addColorStop(1, 'rgba(255,140,50,0)');
-      g.fillStyle = core;
-      g.fillRect(-half / 2, -half / 2, half, half);
       g.restore();
     }
   }, false);

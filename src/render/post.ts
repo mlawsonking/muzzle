@@ -82,7 +82,7 @@ void main() {
     float de = dens(p);
     // the near field of a point light is a singularity: clamp it (a soft glow, not a hot pixel)
     vec3 Lv = uLPos - p; float d2 = dot(Lv, Lv);
-    vec3 L = (lcSpot(p, 1.0) + lcFill(p)) * min(1.0, d2 / 0.8);
+    vec3 L = (lcSpot(p, 1.0) + lcFill(p)) * min(1.0, d2 / 2.5);
     acc += L * de * stepLen * trans;
     trans *= exp(-de * stepLen * 0.6);
   }
@@ -246,6 +246,8 @@ void main() {
   // vignette
   float v = 1.0 - uVignette * smoothstep(0.25, 0.95, length(cc * vec2(1.25, 1.0)));
   col *= v;
+  // reduced-flash: soft shoulder, nothing ever reaches white
+  if (uReduced > 0.5) col = 0.82 * col / (0.82 + 0.18 * col);
   vec3 s = toSRGB(col);
   s = pow(s, vec3(1.0 / uGamma));
   // grain: visible in the dark, so black is alive rather than a dead screen
