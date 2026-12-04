@@ -71,7 +71,7 @@ export const FIRST_CONTACT_EVERY = 45;
  * (gunshots, running, slams), never at hunting pace, never charges a gunshot from range, and once the player has
  * fired it circles at OPENING_HOLD instead of closing in.
  */
-export const OPENING_GRACE = 120;
+export const OPENING_GRACE = 140;
 /** in the opening, after the player has fired, it stalks no closer than this to its belief (it circles, listening) */
 export const OPENING_HOLD = 8;
 /** ... while it has heard the player fire within this long (a gun it does not know yet makes it wary) */
