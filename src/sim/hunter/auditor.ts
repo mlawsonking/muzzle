@@ -17,8 +17,8 @@ import { roomAt } from '../level/level';
 import { dist, norm, wrapAngle, yawOf } from '../math';
 import type { HunterBrain, HunterContext, HunterCue, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, SoundKind, Vec2 } from '../types';
 import {
-  addSpot, ambushDoors, bump, classifyCadence, competence, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, effectiveMemory, emptyMemory, learnCadence, learnWeight, nightScore, parseMemory,
-  predictNextRelay, RELAY_SEQ_CAP, ROOM_CAP, share, SKILL_CAP, STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
+  addSpot, ambushDoors, bump, classifyCadence, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, effectiveMemory, emptyMemory, learnCadence, learnWeight, nightScore, parseMemory,
+  predictNextRelay, RELAY_SEQ_CAP, ROOM_CAP, share, SKILL_CAP, STAGGER_FLOOR, staggerFor, toJson, type CadenceClass, type MemoryData,
 } from './memory';
 
 /** Declared speed caps (m/s). Tests assert the hunter never exceeds AUDITOR_MAX_SPEED. */
@@ -80,8 +80,6 @@ export const OPENING_WARY = 15;
 export const OPENING_RUN = 2.5;
 /** the opening ends early when it hears the player sprint this long without a break */
 export const OPENING_WAKE_RUN = 5;
-/** a fully competent player's opening is this much shorter */
-export const OPENING_COMPETENCE_CUT = 0.5;
 /**
  * Pass-by: walking somewhere with no belief near the player, it only notices a body it actually brushes
  * (touch <= INCIDENTAL_TOUCH, bodies block at 0.75); then it stops dead for BRUSH_TIME (a click, the dish turns:
@@ -132,10 +130,12 @@ const agedR = (b: Belief, now: number): number => Math.min(30, b.r + BELIEF_GROW
 
 export class AuditorBrain implements HunterBrain {
   readonly name = 'auditor';
-  /** what it has learned (persisted): previous nights, decayed, plus tonight */
+  /** what it has learned on previous nights, decayed (persisted, plus tonight's lessons, by serialize) */
   private mem: MemoryData = emptyMemory();
   /** what it acts on: previous nights scaled by the competence the player has shown (effectiveMemory), plus tonight */
   private act: MemoryData = emptyMemory();
+  /** tonight's lessons about places and cadence, in order (folded into the memory at serialize, by night length) */
+  private tonight: ({ k: 'room'; id: string } | { k: 'door'; id: string } | { k: 'found'; p: Vec2 } | { k: 'lost'; p: Vec2 } | { k: 'cadence'; c: CadenceClass })[] = [];
   /** sim time of the last step (how long tonight has lasted) */
   private lastTime = 0;
   /** it heard the lift called / running tonight */
@@ -181,7 +181,7 @@ export class AuditorBrain implements HunterBrain {
   private lastSharp: { pos: Vec2; t: number } | null = null;
   /** investigate at hunting pace (loud evidence: gunshot, running, slam, the lift) */
   private hunt = false;
-  /** end of tonight's opening (OPENING_GRACE, shortened for a competent player) */
+  /** end of tonight's opening (OPENING_GRACE, or earlier if a long sprint woke it) */
   private openingEnd = OPENING_GRACE;
   /** current run of running footsteps it heard (gaps < 1.2 s) */
   private runSince = -1e9;
@@ -354,8 +354,7 @@ export class AuditorBrain implements HunterBrain {
   private learnRoute(ctx: HunterContext, pos: Vec2, now: number): void {
     const room = roomAt(ctx.level, pos)?.id;
     if (!room) return;
-    const w = learnWeight(now);
-    if (now - (this.lastRoomBump[room] ?? -1e9) >= 3) { this.lastRoomBump[room] = now; if (w > 0) for (const m of [this.mem, this.act]) bump(m.rooms, room, w, ROOM_CAP); }
+    if (now - (this.lastRoomBump[room] ?? -1e9) >= 3) { this.lastRoomBump[room] = now; bump(this.act.rooms, room, 1, ROOM_CAP); this.tonight.push({ k: 'room', id: room }); }
     if (this.lastHeardRoom && this.lastHeardRoom !== room && now - this.lastHeardRoomT < 25) {
       const from = this.lastHeardRoom;
       let best: string | null = null, bd = Infinity;
@@ -364,7 +363,7 @@ export class AuditorBrain implements HunterBrain {
         const dd = dist(d.at, pos);
         if (dd < bd) { bd = dd; best = d.id; }
       }
-      if (best && w > 0) for (const m of [this.mem, this.act]) bump(m.doors, best, w, DOOR_CAP);
+      if (best) { bump(this.act.doors, best, 1, DOOR_CAP); this.tonight.push({ k: 'door', id: best }); }
     }
     this.lastHeardRoom = room; this.lastHeardRoomT = now;
   }
@@ -375,8 +374,8 @@ export class AuditorBrain implements HunterBrain {
     // cadence: time since the previous gunshot it heard (this hit's own report arrives after this call)
     const cls = classifyCadence(now - this.lastGunshot);
     const base = staggerFor(this.act, cls);
-    const lw = learnWeight(now);
-    if (lw > 0) { learnCadence(this.mem, cls, lw); learnCadence(this.act, cls, lw); }
+    learnCadence(this.act, cls);
+    this.tonight.push({ k: 'cadence', c: cls });
     this.brushUntil = 0;
     const isolated = now - this.lastHit >= ISOLATION_WINDOW;
     if (isolated) this.committed = false; // a fresh engagement: the floor applies again
@@ -1151,8 +1150,7 @@ export class AuditorBrain implements HunterBrain {
     ctx.vocalize('hunter-breath');
     this.cue(ctx, 'found-player');
     // it infers the hiding place: where it touched someone next to a hiding spot, it remembers the spot itself
-    const lw = learnWeight(ctx.time);
-    if (touched && lw > 0) { const spot = this.hideSpotNear(ctx, h.pos, 2.5); addSpot(this.mem.found, spot, lw); addSpot(this.act.found, spot, lw); }
+    if (touched) { const spot = this.hideSpotNear(ctx, h.pos, 2.5); addSpot(this.act.found, spot, 1); this.tonight.push({ k: 'found', p: spot }); }
   }
 
   private stepAttack(ctx: HunterContext): void {
@@ -1203,8 +1201,9 @@ export class AuditorBrain implements HunterBrain {
     const r = b ? Math.min(agedR(b, now), 12) : 6;
     if (lost && b) {
       this.cue(ctx, 'lost-player');
-      const lw = learnWeight(now);
-      if (lw > 0) { const spot = this.hideSpotNear(ctx, center, 5); addSpot(this.mem.lost, spot, lw); addSpot(this.act.lost, spot, lw); }
+      const spot = this.hideSpotNear(ctx, center, 5);
+      addSpot(this.act.lost, spot, 1);
+      this.tonight.push({ k: 'lost', p: spot });
     }
     this.committed = false;
     this.setMode(ctx, 'search');
@@ -1442,14 +1441,22 @@ export class AuditorBrain implements HunterBrain {
   // ------------------------------------------------------------------ memory
   /** the memory with tonight's competence evidence added (pure: tonight's score is not stored in `mem` itself) */
   serialize(): JsonValue {
-    const score = nightScore(this.relaysHeard.length, this.liftHeard, this.lastTime);
-    return toJson({ ...this.mem, skill: Math.min(SKILL_CAP, this.mem.skill + score) });
+    const m = JSON.parse(JSON.stringify(this.mem)) as MemoryData;
+    // tonight's lessons about places and cadence, kept in proportion to how long the night lasted
+    const w = learnWeight(this.lastTime);
+    if (w > 0) for (const l of this.tonight) {
+      if (l.k === 'cadence') learnCadence(m, l.c, w);
+      else if (l.k === 'room') bump(m.rooms, l.id, w, ROOM_CAP);
+      else if (l.k === 'door') bump(m.doors, l.id, w, DOOR_CAP);
+      else addSpot(l.k === 'found' ? m.found : m.lost, l.p, w);
+    }
+    m.skill = Math.min(SKILL_CAP, m.skill + nightScore(this.relaysHeard.length, this.liftHeard, this.lastTime));
+    return toJson(m);
   }
   deserialize(data: JsonValue): void {
     const m = parseMemory(data);
     this.mem = m ? decayForNewNight(m) : emptyMemory();
     this.act = effectiveMemory(this.mem);
-    this.openingEnd = OPENING_GRACE * (1 - OPENING_COMPETENCE_CUT * competence(this.mem));
     this.prior = JSON.parse(JSON.stringify(this.act)) as MemoryData;
     this.priorRooms = { ...this.act.rooms };
     this.priorFound = this.act.found.map((s) => ({ ...s }));

@@ -87,9 +87,9 @@ export function competence(m: MemoryData): number {
   return Math.min(1, Math.max(0, (m.skill - SKILL_ZERO) / (SKILL_FULL - SKILL_ZERO)));
 }
 /**
- * Tonight's lessons about places (rooms, doorways, where it lost / found the player) and cadence count only once
- * the night has lasted LEARN_START s, fully from LEARN_FULL s: a death in the first minute teaches it nothing
- * about where the player starts.
+ * How much of tonight's lessons about places (rooms, doorways, where it lost / found the player) and cadence are
+ * kept, by how long the night lasted: nothing for a night under LEARN_START s, all of it from LEARN_FULL s. A death
+ * in the first minute teaches it nothing about where the player starts. (Within the night it acts on all of it.)
  */
 export const LEARN_START = 60;
 export const LEARN_FULL = 150;
