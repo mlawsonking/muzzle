@@ -14,6 +14,41 @@ export const reflUniforms = {
   uReflStrength: { value: 0 },
 };
 
+/**
+ * Dark adaptation (no light involved): after a long time without a flash the eye starts to separate the
+ * largest surfaces right in front of it from black. A faint grey term on room surfaces only (walls, lintels,
+ * floors, ceilings, door frames and leaves; never props, which stay darker masses), keyed to view distance
+ * (gone beyond ~2 m), independent of albedo and normal maps (no texture, no colour), slightly stronger on
+ * surfaces facing the eye, broken by per-pixel temporal noise. uAdapt is 0 right after any flash.
+ */
+export const adaptUniforms = {
+  uAdapt: { value: 0 },
+  uAdaptNear: { value: 1.0 },
+  uAdaptFar: { value: 2.1 },
+  uAdaptFrame: { value: 0 },
+};
+export function injectAdapt(sh: THREE.WebGLProgramParametersWithUniforms): void {
+  sh.uniforms.uAdapt = adaptUniforms.uAdapt;
+  sh.uniforms.uAdaptNear = adaptUniforms.uAdaptNear;
+  sh.uniforms.uAdaptFar = adaptUniforms.uAdaptFar;
+  sh.uniforms.uAdaptFrame = adaptUniforms.uAdaptFrame;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uAdapt; uniform float uAdaptNear; uniform float uAdaptFar; uniform float uAdaptFrame;')
+    .replace('#include <opaque_fragment>', `
+      if (uAdapt > 0.0) {
+        float adD = length(vViewPosition);
+        float adK = uAdapt * (1.0 - smoothstep(uAdaptNear, uAdaptFar, adD));
+        if (adK > 0.0) {
+          vec3 adN = nonPerturbedNormal;
+          float adF = abs(dot(adN, normalize(vViewPosition)));
+          vec2 adP = floor(gl_FragCoord.xy * 0.5);
+          float adR = fract(sin(dot(adP + uAdaptFrame * vec2(7.13, 3.71), vec2(12.9898, 78.233))) * 43758.5453);
+          outgoingLight += vec3(adK * (0.45 + 0.55 * adF) * (0.55 + 0.9 * adR));
+        }
+      }
+      #include <opaque_fragment>`);
+}
+
 /** Inject a planar-reflection term weighted by gloss (1 - roughness) and Fresnel. */
 export function makeReflective(m: THREE.MeshStandardMaterial, strength = 1, distort = 0.04): void {
   m.onBeforeCompile = (sh) => {
@@ -50,6 +85,8 @@ export type MatKey =
 
 export interface MatLib {
   get(k: MatKey): THREE.MeshStandardMaterial;
+  /** the same material plus the dark-adaptation term (room surfaces only) */
+  getAdapted(k: MatKey): THREE.MeshStandardMaterial;
   /** materials used by floors (receive the reflection hook) */
   readonly floorKeys: ReadonlySet<MatKey>;
   dispose(): void;
@@ -110,8 +147,24 @@ export function createMaterials(quality: Quality, maxAniso: number): MatLib {
   const floorKeys = new Set<MatKey>(['floorConcrete', 'floorWet', 'floorTile', 'floorTileLab', 'grate']);
   for (const k of floorKeys) makeReflective(mats.get(k)!);
   // glossy tiles and glass also mirror a little
+  const adapted = new Map<MatKey, THREE.MeshStandardMaterial>();
+  const getAdapted = (k: MatKey): THREE.MeshStandardMaterial => {
+    let m = adapted.get(k);
+    if (m) return m;
+    const base = mats.get(k)!;
+    m = base.clone();
+    m.name = k + '+adapt';
+    const prev = base.onBeforeCompile;
+    const prevKey = base.customProgramCacheKey();
+    m.onBeforeCompile = (sh, r) => { prev.call(base, sh, r); injectAdapt(sh); };
+    m.customProgramCacheKey = () => prevKey + '|adapt';
+    adapted.set(k, m);
+    disposables.push(m);
+    return m;
+  };
   return {
     get: (k) => mats.get(k)!,
+    getAdapted,
     floorKeys,
     dispose: () => { for (const d of disposables) d.dispose(); },
   };

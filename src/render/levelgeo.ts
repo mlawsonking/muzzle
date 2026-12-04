@@ -7,9 +7,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vmath, type DoorFrame, type Level, type PropDef, type Rect, type RoomDef, type World } from '../sim';
-import type { MatKey, MatLib } from './materials';
+import { injectAdapt, type MatKey, type MatLib } from './materials';
 import * as S from './signs';
-import { hashStr, rng, smoothstep } from './util';
+import { doorAt, hashStr, rng, smoothstep } from './util';
 
 /** self-lit beads and halos are also on this layer: the dark-frame floor reflection renders only them */
 export const SELF_LIT_LAYER = 2;
@@ -86,6 +86,8 @@ function flatQuad(r: Rect, y: number, up: boolean, uvScale = WALL_UV): THREE.Buf
 
 class Buckets {
   private readonly m = new Map<MatKey, THREE.BufferGeometry[]>();
+  /** room surfaces (walls, floors, ceilings, frames) get the dark-adaptation variant of their material */
+  constructor(private readonly adapted = false) {}
   add(k: MatKey, g: THREE.BufferGeometry): void { let a = this.m.get(k); if (!a) this.m.set(k, (a = [])); a.push(prep(g)); }
   build(lib: MatLib, out: THREE.Group, disposables: { dispose(): void }[], tag?: (m: THREE.Mesh, k: MatKey) => void): void {
     for (const [k, gs] of this.m) {
@@ -94,7 +96,7 @@ class Buckets {
       if (!g) continue;
       g.computeBoundingSphere();
       disposables.push(g);
-      const mesh = new THREE.Mesh(g, lib.get(k));
+      const mesh = new THREE.Mesh(g, this.adapted ? lib.getAdapted(k) : lib.get(k));
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       tag?.(mesh, k);
@@ -170,6 +172,9 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   }
   const buckets = new Map<string, Buckets>();
   const B = (roomId: string): Buckets => { let b = buckets.get(roomId); if (!b) buckets.set(roomId, (b = new Buckets())); return b; };
+  /** room surfaces: the only things the dark-adapted eye can separate from black */
+  const sbuckets = new Map<string, Buckets>();
+  const SB = (roomId: string): Buckets => { let b = sbuckets.get(roomId); if (!b) sbuckets.set(roomId, (b = new Buckets(true))); return b; };
 
   // ------------------------------------------------------------------ walls, lintels, skirting
   for (const w of level.walls) {
@@ -177,7 +182,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     const mat = roomWallMat(room);
     const b = B(w.roomId);
     const y0 = room.kind === 'anechoic' ? -PIT : room.kind === 'flooded' ? -0.3 : 0;
-    b.add(mat, wallQuad(w.a.x, w.a.z, w.b.x, w.b.z, y0, w.height, w.normal.x, w.normal.z));
+    SB(w.roomId).add(mat, wallQuad(w.a.x, w.a.z, w.b.x, w.b.z, y0, w.height, w.normal.x, w.normal.z));
     const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
     if (room.kind !== 'anechoic' && room.kind !== 'flooded' && len > 0.05) {
       const cx = (w.a.x + w.b.x) / 2 + w.normal.x * 0.012, cz = (w.a.z + w.b.z) / 2 + w.normal.z * 0.012;
@@ -189,11 +194,11 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   for (const room of def.rooms) if (room.kind === 'anechoic') {
     const r = room.rect;
     for (const [ax, az, bx, bz, nx, nz] of [[r.x0, r.z0, r.x1, r.z0, 0, 1], [r.x0, r.z1, r.x1, r.z1, 0, -1], [r.x0, r.z0, r.x0, r.z1, 1, 0], [r.x1, r.z0, r.x1, r.z1, -1, 0]] as const)
-      B(room.id).add('foam', wallQuad(ax, az, bx, bz, -PIT, 0, nx, nz));
+      SB(room.id).add('foam', wallQuad(ax, az, bx, bz, -PIT, 0, nx, nz));
   }
   for (const l of level.lintels) {
     const room = def.rooms[level.roomIndex[l.roomId]!]!;
-    B(l.roomId).add(roomWallMat(room), wallQuad(l.a.x, l.a.z, l.b.x, l.b.z, l.bottom, l.top, l.normal.x, l.normal.z));
+    SB(l.roomId).add(roomWallMat(room), wallQuad(l.a.x, l.a.z, l.b.x, l.b.z, l.bottom, l.top, l.normal.x, l.normal.z));
   }
 
   // ------------------------------------------------------------------ floors and ceilings
@@ -201,14 +206,14 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     const room = def.rooms[level.roomIndex[f.roomId]!]!;
     if (f.material === 'water') continue; // water.ts owns the flooded hall's surface
     const k = roomFloorMat(room);
-    const fb = new Buckets();
+    const fb = new Buckets(true);
     fb.add(k, flatQuad(f.rect, f.y, true));
     fb.build(lib, roomGroups.get(f.roomId)!, disposables, (m) => { m.castShadow = false; m.userData.floor = true; floorMeshes.push(m); });
-    if (room.kind === 'anechoic') B(room.id).add('foam', flatQuad(f.rect, -PIT, true));
+    if (room.kind === 'anechoic') SB(room.id).add('foam', flatQuad(f.rect, -PIT, true));
   }
   for (const c of level.ceilings) {
     const room = def.rooms[level.roomIndex[c.roomId]!]!;
-    B(c.roomId).add(roomCeilMat(room), flatQuad(c.rect, c.y, false));
+    SB(c.roomId).add(roomCeilMat(room), flatQuad(c.rect, c.y, false));
   }
 
   // ------------------------------------------------------------------ door frames
@@ -226,7 +231,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     const relayDoor = def.relays.some((r) => r.roomId === d.a || r.roomId === d.b);
     const frameMat: MatKey = heavy || isLift || relayDoor ? 'hazard' : 'metalDark';
     const depth = 0.24, jw = 0.1;
-    const fb = new Buckets();
+    const fb = new Buckets(true);
     const dg = new THREE.Group(); dg.name = 'door:' + d.id;
     root.add(dg);
     doorGroups.push({ a: d.a, b: d.b, index: f.index, group: dg });
@@ -257,12 +262,12 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
       doorGeoCache.set(key, { panel: mergeGeometries(parts.map(prep))!, glass: glass ? prep(glass) : null, trim: mergeGeometries(trim.map(prep))! });
     }
     const gset = doorGeoCache.get(key)!;
-    const doorMat = lib.get(isLift ? 'panelLift' : heavy ? 'metalGreen' : (hashStr(d.id) % 3 === 0 ? 'metalBlue' : 'metalGrey'));
+    const doorMat = lib.getAdapted(isLift ? 'panelLift' : heavy ? 'metalGreen' : (hashStr(d.id) % 3 === 0 ? 'metalBlue' : 'metalGrey'));
     const mkLeaf = (): THREE.Group => {
       const leaf = new THREE.Group();
-      const p = new THREE.Mesh(gset.panel, isLift ? lib.get('steel') : doorMat); p.castShadow = p.receiveShadow = true; leaf.add(p);
-      const t = new THREE.Mesh(gset.trim, lib.get(isLift ? 'hazard' : 'steel')); t.castShadow = t.receiveShadow = true; leaf.add(t);
-      if (gset.glass) { const gl = new THREE.Mesh(gset.glass, lib.get('glass')); leaf.add(gl); }
+      const p = new THREE.Mesh(gset.panel, isLift ? lib.getAdapted('steel') : doorMat); p.castShadow = p.receiveShadow = true; leaf.add(p);
+      const t = new THREE.Mesh(gset.trim, lib.getAdapted(isLift ? 'hazard' : 'steel')); t.castShadow = t.receiveShadow = true; leaf.add(t);
+      if (gset.glass) { const gl = new THREE.Mesh(gset.glass, lib.getAdapted('glass')); leaf.add(gl); }
       return leaf;
     };
     if (isLift) {
@@ -470,6 +475,9 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   for (const b of buildBoards(level, disposables)) roomGroups.get(b.roomId)!.add(b.mesh);
   const atlasTex = atlas.texture(); disposables.push(atlasTex);
   const decalMat = new THREE.MeshStandardMaterial({ map: atlasTex, transparent: true, depthWrite: false, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  // decals sit on walls: they take the same grey as the wall, or the dark-adapted eye would read the signs
+  decalMat.onBeforeCompile = (sh) => injectAdapt(sh);
+  decalMat.customProgramCacheKey = () => 'decal|adapt';
   disposables.push(decalMat);
   for (const [roomId, batch] of decalsByRoom) {
     if (batch.empty) continue;
@@ -480,6 +488,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   }
 
   for (const [roomId, b] of buckets) b.build(lib, roomGroups.get(roomId)!, disposables);
+  for (const [roomId, b] of sbuckets) b.build(lib, roomGroups.get(roomId)!, disposables);
   root.updateMatrixWorld(true);
 
   const DOOR_SWING = (Math.PI / 2) * 0.95;
@@ -487,7 +496,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     root, rooms, leds, floorMeshes, doorGroups,
     update(world: World, time: number): void {
       for (const d of doorObjs) {
-        const st = world.doors[d.frame.index];
+        const st = doorAt(world.doors, d.frame.index);
         const o = st ? st.openAmount : 0;
         if (d.kind === 'swing') d.pivots[0]!.rotation.y = d.base[0]! + d.sign * smoothstep(0, 1, o) * DOOR_SWING;
         else d.pivots.forEach((leaf) => { leaf.position.x = -smoothstep(0, 1, o) * (d.width / 2 - 0.05); });

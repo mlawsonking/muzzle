@@ -1,10 +1,106 @@
 {
- "generated": "2026-12-03T12:31:54.860Z",
+ "generated": "2026-12-04T05:36:35.874Z",
  "scenes": {
+  "nav-wall-slide": {
+   "seconds": 7.5,
+   "peakDbfs": -27.99,
+   "renderMs": 4103,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "nav-bump": {
+   "seconds": 4.5,
+   "peakDbfs": -33.35,
+   "renderMs": 4230,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "nav-free": {
+   "seconds": 5,
+   "peakDbfs": -240,
+   "renderMs": 3873,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "nav-door-open": {
+   "seconds": 7.5,
+   "peakDbfs": -31.41,
+   "renderMs": 4723,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "nav-door-closed": {
+   "seconds": 7.5,
+   "peakDbfs": -240,
+   "renderMs": 4024,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "echo-records": {
+   "seconds": 2.6,
+   "peakDbfs": -37.52,
+   "renderMs": 3631,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "echo-spine": {
+   "seconds": 2.6,
+   "peakDbfs": -38.28,
+   "renderMs": 3542,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "echo-machine_hall": {
+   "seconds": 2.6,
+   "peakDbfs": -33.95,
+   "renderMs": 3678,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 2,
+    "peak": 0
+   },
+   "marks": [],
+   "errors": 0
+  },
   "gun-anechoic": {
    "seconds": 3.6,
    "peakDbfs": -2.34,
-   "renderMs": 3417,
+   "renderMs": 3466,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -22,7 +118,7 @@
   "gun-records": {
    "seconds": 3.6,
    "peakDbfs": -2.29,
-   "renderMs": 3237,
+   "renderMs": 3791,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -40,7 +136,7 @@
   "gun-spine": {
    "seconds": 3.6,
    "peakDbfs": -2.3,
-   "renderMs": 3377,
+   "renderMs": 4061,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -58,7 +154,7 @@
   "gun-flooded_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.39,
-   "renderMs": 3658,
+   "renderMs": 3659,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -76,7 +172,7 @@
   "gun-machine_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.44,
-   "renderMs": 3354,
+   "renderMs": 3893,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -94,7 +190,7 @@
   "gun-records-night": {
    "seconds": 3.6,
    "peakDbfs": -7.96,
-   "renderMs": 3487,
+   "renderMs": 3994,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -111,7 +207,7 @@
   "beacon-5m": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 3424,
+   "renderMs": 3938,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -123,7 +219,7 @@
   "beacon-12m": {
    "seconds": 4.5,
    "peakDbfs": -53.55,
-   "renderMs": 3510,
+   "renderMs": 3886,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -135,7 +231,7 @@
   "beacon-25m": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 3591,
+   "renderMs": 3545,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -147,7 +243,7 @@
   "beacon-door-open": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 3426,
+   "renderMs": 3727,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -159,7 +255,7 @@
   "beacon-door-closed": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 3331,
+   "renderMs": 3548,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -171,7 +267,7 @@
   "beacon-throw": {
    "seconds": 6,
    "peakDbfs": -33.87,
-   "renderMs": 3822,
+   "renderMs": 3834,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -188,7 +284,7 @@
   "lift-chime": {
    "seconds": 10,
    "peakDbfs": -33.8,
-   "renderMs": 6103,
+   "renderMs": 6132,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -205,7 +301,7 @@
   "test-sound": {
    "seconds": 4,
    "peakDbfs": -2.29,
-   "renderMs": 3260,
+   "renderMs": 3429,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -226,7 +322,7 @@
   "death-mid": {
    "seconds": 11,
    "peakDbfs": -8.56,
-   "renderMs": 3849,
+   "renderMs": 3965,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -247,7 +343,7 @@
   "win-mid": {
    "seconds": 11,
    "peakDbfs": -13.54,
-   "renderMs": 4393,
+   "renderMs": 4170,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -268,7 +364,7 @@
   "footsteps": {
    "seconds": 18.5,
    "peakDbfs": -2.45,
-   "renderMs": 5310,
+   "renderMs": 5230,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -298,12 +394,12 @@
    ],
    "errors": 0,
    "gunToStepPeakDb": 35.6,
-   "gunToStepRmsDb": 40
+   "gunToStepRmsDb": 39.4
   },
   "click-circle": {
    "seconds": 13,
    "peakDbfs": -29.81,
-   "renderMs": 4766,
+   "renderMs": 4735,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -442,7 +538,7 @@
   "door-closed": {
    "seconds": 8,
    "peakDbfs": -46.15,
-   "renderMs": 4114,
+   "renderMs": 3892,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -455,7 +551,7 @@
   "door-open": {
    "seconds": 8,
    "peakDbfs": -32.79,
-   "renderMs": 4050,
+   "renderMs": 3934,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -468,7 +564,7 @@
   "anechoic": {
    "seconds": 18,
    "peakDbfs": -30.95,
-   "renderMs": 3889,
+   "renderMs": 4144,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -497,7 +593,7 @@
   "anechoic-nobody": {
    "seconds": 18,
    "peakDbfs": -43.96,
-   "renderMs": 4353,
+   "renderMs": 3918,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -518,7 +614,7 @@
   "charge": {
    "seconds": 15,
    "peakDbfs": -8.56,
-   "renderMs": 5311,
+   "renderMs": 4651,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -556,7 +652,7 @@
   "reload": {
    "seconds": 9,
    "peakDbfs": -2.23,
-   "renderMs": 4010,
+   "renderMs": 4028,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -577,7 +673,7 @@
   "world": {
    "seconds": 14,
    "peakDbfs": -4.46,
-   "renderMs": 5790,
+   "renderMs": 4914,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -593,6 +689,118 @@
   }
  },
  "checks": [
+  {
+   "ok": true,
+   "msg": "nav-wall-slide: peak below 0 dBFS (and not silent)",
+   "value": -27.99
+  },
+  {
+   "ok": true,
+   "msg": "nav-wall-slide: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "nav-wall-slide: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "nav-bump: peak below 0 dBFS (and not silent)",
+   "value": -33.35
+  },
+  {
+   "ok": true,
+   "msg": "nav-bump: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "nav-bump: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "nav-free: peak below 0 dBFS",
+   "value": -240
+  },
+  {
+   "ok": true,
+   "msg": "nav-free: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "nav-free: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-open: peak below 0 dBFS (and not silent)",
+   "value": -31.41
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-open: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-open: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-closed: peak below 0 dBFS",
+   "value": -240
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-closed: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-closed: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "echo-records: peak below 0 dBFS (and not silent)",
+   "value": -37.52
+  },
+  {
+   "ok": true,
+   "msg": "echo-records: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "echo-records: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "echo-spine: peak below 0 dBFS (and not silent)",
+   "value": -38.28
+  },
+  {
+   "ok": true,
+   "msg": "echo-spine: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "echo-spine: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "echo-machine_hall: peak below 0 dBFS (and not silent)",
+   "value": -33.95
+  },
+  {
+   "ok": true,
+   "msg": "echo-machine_hall: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "echo-machine_hall: no engine exceptions",
+   "value": 0
+  },
   {
    "ok": true,
    "msg": "gun-anechoic: peak below 0 dBFS (and not silent)",
@@ -1014,6 +1222,196 @@
   },
   {
    "ok": true,
+   "msg": "wall-slide: the body is detected touching the wall while sliding along it",
+   "value": 1
+  },
+  {
+   "ok": true,
+   "msg": "wall-slide: an audible scuff (500-4000 Hz) > 15 dB over walking free in the middle of the corridor",
+   "value": {
+    "slide": -47.6,
+    "free": -200
+   }
+  },
+  {
+   "ok": true,
+   "msg": "wall-slide: the scuff is on the side of the wall (left ear louder by > 3 dB)",
+   "value": -16
+  },
+  {
+   "ok": true,
+   "msg": "wall-slide: exactly one bump (stepping into the wall), none while sliding",
+   "value": 1
+  },
+  {
+   "ok": true,
+   "msg": "wall-slide: the scuff stops when the body stops",
+   "value": -104.9
+  },
+  {
+   "ok": true,
+   "msg": "bump: walking into a wall makes one small dull bump (peak > -55 dBFS), nothing before",
+   "value": {
+    "bumps": 1,
+    "at": 1.4,
+    "peakDb": -33.4,
+    "beforeDb": -240,
+    "pushingRmsDb": -91.3
+   }
+  },
+  {
+   "ok": true,
+   "msg": "bump: no scuff while pushing head-on into the wall",
+   "value": -91.3
+  },
+  {
+   "ok": true,
+   "msg": "nav-free: walking the middle of the corridor: no contact, no bump, no doorway cue"
+  },
+  {
+   "ok": true,
+   "msg": "doorway: passing the open Instrument Store door, its air is present",
+   "value": "instrument_store"
+  },
+  {
+   "ok": true,
+   "msg": "doorway: clearly audible at the open doorway (> 20 dB over the same walk past it closed)",
+   "value": {
+    "open": -45.6,
+    "closed": -200
+   }
+  },
+  {
+   "ok": true,
+   "msg": "doorway: lateralised to the doorway's side (right ear louder: > 3 dB broadband, > 6 dB in 300-4000 Hz)",
+   "value": {
+    "ild": 7.2,
+    "ildBand": 7.4,
+    "side": 0.95
+   }
+  },
+  {
+   "ok": true,
+   "msg": "doorway: the closed door leaks nothing (no cue from it on the whole walk)"
+  },
+  {
+   "ok": true,
+   "msg": "doorway: local (> 3 m from the opening it is > 12 dB down)",
+   "value": {
+    "near": -45.6,
+    "far": -200
+   }
+  },
+  {
+   "ok": true,
+   "msg": "own footstep echo (late/direct energy) grows: small office < corridor < hall",
+   "value": {
+    "records": {
+     "lateToDirectDb": -23,
+     "tail30": 1.02,
+     "room": "records"
+    },
+    "spine": {
+     "lateToDirectDb": -13.9,
+     "tail30": 1.1,
+     "room": "spine"
+    },
+    "machine_hall": {
+     "lateToDirectDb": -7.3,
+     "tail30": 1.82,
+     "room": "machine_hall"
+    }
+   }
+  },
+  {
+   "ok": true,
+   "msg": "own footstep echo: > 4.5 dB apart between office, corridor and hall",
+   "value": {
+    "records": {
+     "lateToDirectDb": -23,
+     "tail30": 1.02,
+     "room": "records"
+    },
+    "spine": {
+     "lateToDirectDb": -13.9,
+     "tail30": 1.1,
+     "room": "spine"
+    },
+    "machine_hall": {
+     "lateToDirectDb": -7.3,
+     "tail30": 1.82,
+     "room": "machine_hall"
+    }
+   }
+  },
+  {
+   "ok": true,
+   "msg": "own footstep echo: tail (-30 dB) longer in bigger rooms",
+   "value": {
+    "records": {
+     "lateToDirectDb": -23,
+     "tail30": 1.02,
+     "room": "records"
+    },
+    "spine": {
+     "lateToDirectDb": -13.9,
+     "tail30": 1.1,
+     "room": "spine"
+    },
+    "machine_hall": {
+     "lateToDirectDb": -7.3,
+     "tail30": 1.82,
+     "room": "machine_hall"
+    }
+   }
+  },
+  {
+   "ok": true,
+   "msg": "nav-wall-slide: no voice left playing at the end",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   }
+  },
+  {
+   "ok": true,
+   "msg": "nav-bump: no voice left playing at the end",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   }
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-open: no voice left playing at the end",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   }
+  },
+  {
+   "ok": true,
+   "msg": "nav-door-closed: no voice left playing at the end",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   }
+  },
+  {
+   "ok": true,
+   "msg": "nav-free: no voice left playing at the end",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 0
+   }
+  },
+  {
+   "ok": true,
    "msg": "playTestSound = the real gunshot level (peak and 100 ms RMS within 1.5 dB)",
    "value": {
     "shotPeakDb": -2.3,
@@ -1189,7 +1587,7 @@
   {
    "ok": true,
    "msg": "gunshot vs footstep short-term loudness (100 ms RMS) > 24 dB",
-   "value": 40
+   "value": 39.4
   },
   {
    "ok": true,
@@ -1296,6 +1694,55 @@
   "peakDb": -33.8,
   "afterCallPeakDb": -37.2,
   "chimes": 3
+ },
+ "nav": {
+  "wallSlide": {
+   "touchShare": 1,
+   "bumps": 1,
+   "slideDb": -47.6,
+   "freeDb": -200,
+   "ildRminusL": -16,
+   "afterStopDb": -104.9
+  },
+  "bump": {
+   "bumps": 1,
+   "at": 1.4,
+   "peakDb": -33.4,
+   "beforeDb": -240,
+   "pushingRmsDb": -91.3
+  },
+  "doorway": {
+   "window": [
+    2.7,
+    4.1
+   ],
+   "openDb": -45.6,
+   "closedDb": -200,
+   "farDb": -200,
+   "ildRminusL": 7.2,
+   "ildBandRminusL": 7.4,
+   "meanSide": 0.95,
+   "beyond": "instrument_store",
+   "doorOpen": 1,
+   "doorClosed": 0
+  },
+  "stepEcho": {
+   "records": {
+    "lateToDirectDb": -23,
+    "tail30": 1.02,
+    "room": "records"
+   },
+   "spine": {
+    "lateToDirectDb": -13.9,
+    "tail30": 1.1,
+    "room": "spine"
+   },
+   "machine_hall": {
+    "lateToDirectDb": -7.3,
+    "tail30": 1.82,
+    "room": "machine_hall"
+   }
+  }
  },
  "testSound": {
   "shotPeakDb": -2.3,

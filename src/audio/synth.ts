@@ -824,6 +824,29 @@ const fanLoop: Recipe = (sr, r) => {
   return normalize(x, 0.9);
 };
 
+// ------------------------------------------------------------------ touch (navigation cues, presentation only)
+
+/** a sleeve / palm sliding along painted concrete: grainy band-limited friction with stick-slip, seamless 4 s loop */
+const wallScuffLoop: Recipe = (sr, r) => {
+  const n = Math.ceil(4.4 * sr);
+  const x = pinkNoise(r, n);
+  let g = 0.6, target = 0.6;
+  for (let i = 0; i < n; i++) { if (i % 90 === 0) target = 0.2 + r.next() * 0.8; g += (target - g) * 0.03; x[i] = x[i]! * g; }
+  for (let i = 0; i < n; i++) if (r.next() < 0.0015) x[i] = x[i]! + r.white() * 2.5; // fibres catching
+  filt(x, sr, 'bandpass', 1400, 0.55);
+  filt(x, sr, 'highshelf', 3500, 0.7, -6);
+  envFn(x, sr, (t) => 0.78 + 0.22 * Math.sin(TAU * 1.1 * t + 0.7) * Math.sin(TAU * 0.37 * t));
+  return normalize(makeLoop(x, sr, 0.4), 0.9);
+};
+/** walking into a wall or a prop: a small dull body thud plus the soft slap of a hand / shoulder */
+const wallBump: Recipe = (sr, r) => {
+  const x = alloc(sr, 0.4);
+  thump(x, sr, 0, r.range(120, 150), r.range(62, 75), 0.018, 0.045, 1.0);
+  burst(x, sr, r, 0.002, 0.1, 'lowpass', r.range(900, 1400), 0.7, 0.0015, 0.025, 0.45);
+  burst(x, sr, r, 0.0, 0.05, 'bandpass', r.range(1800, 2600), 1.2, 0.0008, 0.01, 0.12);
+  return trimTail(fades(normalize(x, 0.9), sr, 0.0003, 0.05), sr);
+};
+
 // ------------------------------------------------------------------ stings
 
 const stingDeath: Recipe = (sr, r) => {
@@ -904,6 +927,8 @@ const R: Record<string, RecipeDef> = {
   'air-loop': { variants: 1, make: airLoop, loop: true },
   'rumble-loop': { variants: 1, make: rumbleLoop, loop: true },
   'fan-loop': { variants: 1, make: fanLoop, loop: true },
+  'wall-scuff': { variants: 1, make: wallScuffLoop, loop: true },
+  'wall-bump': { variants: 5, make: wallBump },
   'sting-death': { variants: 1, make: stingDeath },
   'sting-win': { variants: 1, make: stingWin },
 };

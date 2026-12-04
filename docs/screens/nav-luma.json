@@ -1,0 +1,439 @@
+{
+ "lobby": {
+  "dark": {
+   "mean": 0.7487363450520828,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 29
+   },
+   "stats": {
+    "calls": 233,
+    "triangles": 33735,
+    "cpuMs": 3.2000000001862645,
+    "frameMs": 399,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 0.7527671762152779,
+   "max": 236.58759999999998,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 29
+   },
+   "stats": {
+    "calls": 232,
+    "triangles": 33639,
+    "cpuMs": 4.099999999627471,
+    "frameMs": 387,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 52.85288337147096,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 29
+   },
+   "stats": {
+    "calls": 412,
+    "triangles": 68183,
+    "cpuMs": 3.6000000005587935,
+    "frameMs": 673.5999999996275,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.7499722063802086,
+   "max": 236.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 29
+   },
+   "stats": {
+    "calls": 233,
+    "triangles": 33777,
+    "cpuMs": 3.099999999627471,
+    "frameMs": 398.70000000018626,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.0142
+ },
+ "spine": {
+  "dark": {
+   "mean": 0.9666132237413023,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 245,
+    "triangles": 58183,
+    "cpuMs": 3.5,
+    "frameMs": 389.40000000037253,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 0.9677443033854005,
+   "max": 236.58759999999998,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 244,
+    "triangles": 58087,
+    "cpuMs": 3.2000000001862645,
+    "frameMs": 396.79999999981374,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 92.99711832293326,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 379,
+    "triangles": 93253,
+    "cpuMs": 3.8999999994412065,
+    "frameMs": 736.3000000007451,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.9672374526909504,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 245,
+    "triangles": 58225,
+    "cpuMs": 3.099999999627471,
+    "frameMs": 433.80000000074506,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.0104
+ },
+ "machine-hall": {
+  "dark": {
+   "mean": 0.7384931560329858,
+   "max": 236.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 31
+   },
+   "stats": {
+    "calls": 100,
+    "triangles": 44913,
+    "cpuMs": 2.400000000372529,
+    "frameMs": 412.29999999981374,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 0.7386267243923621,
+   "max": 237.51539999999997,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 31
+   },
+   "stats": {
+    "calls": 99,
+    "triangles": 44817,
+    "cpuMs": 2.6000000005587935,
+    "frameMs": 419,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 31.521267047799167,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 31
+   },
+   "stats": {
+    "calls": 169,
+    "triangles": 102327,
+    "cpuMs": 4.199999999254942,
+    "frameMs": 736.1000000005588,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.7394867167968762,
+   "max": 236.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 31
+   },
+   "stats": {
+    "calls": 100,
+    "triangles": 44955,
+    "cpuMs": 4.099999999627471,
+    "frameMs": 436.1000000005588,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.0234
+ },
+ "lobby-near": {
+  "dark": {
+   "mean": 0.8403879112413188,
+   "max": 237.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 30
+   },
+   "stats": {
+    "calls": 158,
+    "triangles": 28735,
+    "cpuMs": 4.300000000745058,
+    "frameMs": 403.59999999962747,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 1.285783553168373,
+   "max": 237.51539999999997,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 30
+   },
+   "stats": {
+    "calls": 157,
+    "triangles": 28639,
+    "cpuMs": 2.7000000001862645,
+    "frameMs": 395.5,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 108.92826491553032,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 30
+   },
+   "stats": {
+    "calls": 301,
+    "triangles": 62577,
+    "cpuMs": 3.099999999627471,
+    "frameMs": 665.2999999998137,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.8389197072482644,
+   "max": 236.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 30
+   },
+   "stats": {
+    "calls": 158,
+    "triangles": 28777,
+    "cpuMs": 2.5,
+    "frameMs": 374.90000000037253,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.0118
+ },
+ "spine-near": {
+  "dark": {
+   "mean": 0.7326778417968742,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 82,
+    "triangles": 28103,
+    "cpuMs": 2.599999999627471,
+    "frameMs": 292.90000000037253,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 2.651535191406135,
+   "max": 236.58759999999998,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 81,
+    "triangles": 28007,
+    "cpuMs": 2.5,
+    "frameMs": 286.1000000005588,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 120.56185053890859,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 149,
+    "triangles": 61579,
+    "cpuMs": 3,
+    "frameMs": 582.7999999998137,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.7328161803385412,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 57
+   },
+   "stats": {
+    "calls": 82,
+    "triangles": 28145,
+    "cpuMs": 3.7999999998137355,
+    "frameMs": 277.79999999981374,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.022
+ },
+ "machine-hall-near": {
+  "dark": {
+   "mean": 0.7415194082031497,
+   "max": 237.58759999999998,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 26
+   },
+   "stats": {
+    "calls": 38,
+    "triangles": 32987,
+    "cpuMs": 2,
+    "frameMs": 237,
+    "flash": false
+   }
+  },
+  "adapted": {
+   "mean": 2.619363241753972,
+   "max": 236.58759999999998,
+   "adapt": 1,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 26
+   },
+   "stats": {
+    "calls": 37,
+    "triangles": 32891,
+    "cpuMs": 1.8999999994412065,
+    "frameMs": 234.70000000018626,
+    "flash": false
+   }
+  },
+  "flash": {
+   "mean": 129.46311417408918,
+   "max": 254.99999999999997,
+   "adapt": 0,
+   "mem": 0,
+   "markers": {
+    "total": 106,
+    "lit": 26
+   },
+   "stats": {
+    "calls": 74,
+    "triangles": 85627,
+    "cpuMs": 2.6000000005587935,
+    "frameMs": 581.6999999992549,
+    "flash": true
+   }
+  },
+  "afterFlash": {
+   "mean": 0.9783810731338856,
+   "max": 237.51539999999997,
+   "adapt": 0,
+   "mem": 1000000000,
+   "markers": {
+    "total": 106,
+    "lit": 26
+   },
+   "stats": {
+    "calls": 38,
+    "triangles": 33029,
+    "cpuMs": 1.900000000372529,
+    "frameMs": 247.29999999981374,
+    "flash": false
+   }
+  },
+  "adaptedOverFlash": 0.0202
+ },
+ "memory": {
+  "walked": 3.12,
+  "endYawDeg": 0,
+  "meanLuma": {
+   "1": 0.7412653378905983,
+   "3": 0.7330858825954865,
+   "6": 1.5724821935755535,
+   "10": 0.9051595750863262,
+   "3.6": 2.2725808901899636
+  }
+ }
+}

@@ -3,10 +3,14 @@
  *   haze     – half-res ray-march through drifting dust/mist lit by the flash, occluded by its
  *              shadow map (only while the light is on: free in the dark)
  *   bloom    – threshold + mip chain on the flash core, sparks and embers (only while needed)
- *   memory   – the AFTERIMAGE: the peak-flash frame burned into a persistent buffer that decays
- *              over ~3 s; displayed with a phosphene shift (warm -> desaturated -> green), edges
- *              outliving flat areas, and partial reprojection against camera rotation so it reads
- *              as a memory of the room rather than a sticker on the lens
+ *   memory   – the AFTERIMAGE: the peak-flash frame burned into a buffer together with its view
+ *              depth (the gun's pixels filled from around them). It does not change after the
+ *              capture: every frame the stored depth is turned back into a grid of world points and
+ *              projected through the CURRENT camera (full rotation and translation; one instanced
+ *              draw, depth-tested), so it stays attached to the world as you turn and walk, sliding
+ *              off-screen and stretching thin where it never saw (depth edges).
+ *              With age (memoryCurve, ~10 s) it dims, blurs, drifts, erodes in patches and shifts
+ *              to a green phosphene where edges outlive flat areas: vaguer, not just darker.
  *   composite – exposure punch, AgX/ACES, chromatic fringe, lens dirt, vignette, grain, gamma
  */
 import * as THREE from 'three';
@@ -119,53 +123,75 @@ void main() {
   gl_FragColor = vec4(c / 16.0 * uWeight, 1.0);
 }`;
 
-// memory update: decay (+diffusion) or capture-merge (with reprojection of the old memory)
+// memory capture: burn the flash frame (tonemapped, contrast-expanded) + linear view depth in alpha.
+// Gun pixels (squashed depth range) are never burned in: colour and depth are filled from around them.
 const MEM_FS = /* glsl */ `
 ${COMMON}
-uniform sampler2D uPrev; uniform sampler2D uScene; uniform sampler2D uBloom; uniform sampler2D uHaze; uniform sampler2D uDepth;
-uniform float uCapture; uniform float uRatio; uniform float uBlur; uniform vec2 uTexel; uniform float uExposure; uniform float uGain; uniform float uHazeOn; uniform float uBloomStr;
-uniform mat3 uPrevRot; uniform vec2 uNewTan; uniform vec2 uPrevTan;
+uniform sampler2D uScene; uniform sampler2D uBloom; uniform sampler2D uHaze; uniform sampler2D uDepth;
+uniform float uExposure; uniform float uGain; uniform float uHazeOn; uniform float uBloomStr; uniform float uNear; uniform float uFar;
 varying vec2 vUv;
-vec3 prevAt(vec2 uv) {
-  vec3 c = texture2D(uPrev, uv).rgb * 0.4;
-  c += (texture2D(uPrev, uv + vec2(uTexel.x, 0.0) * uBlur).rgb + texture2D(uPrev, uv - vec2(uTexel.x, 0.0) * uBlur).rgb
-      + texture2D(uPrev, uv + vec2(0.0, uTexel.y) * uBlur).rgb + texture2D(uPrev, uv - vec2(0.0, uTexel.y) * uBlur).rgb) * 0.15;
-  return c;
+float linDepth(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+vec3 burnAt(vec2 uv) {
+  vec3 hdr = texture2D(uScene, uv).rgb + texture2D(uBloom, uv).rgb * uBloomStr;
+  if (uHazeOn > 0.5) hdr += texture2D(uHaze, uv).rgb;
+  vec3 disp = tonemap(hdr * uExposure);
+  // burn-in: bright regions saturate the retina more than mid-tones; contrast-expanded so a dark figure
+  // against a lit wall remains a clear hole in the memory
+  return pow(disp, vec3(1.35)) * (0.6 + 0.9 * smoothstep(0.05, 0.7, luma(disp))) * uGain;
 }
 void main() {
-  if (uCapture > 0.5) {
-    float burnMask = 1.0;
-    vec3 dirN = normalize(vec3((vUv * 2.0 - 1.0) * uNewTan, -1.0));
-    vec3 dirP = uPrevRot * dirN;
-    vec3 old = vec3(0.0);
-    if (dirP.z < -0.01) {
-      vec2 puv = (dirP.xy / -dirP.z) / uPrevTan * 0.5 + 0.5;
-      if (all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) old = texture2D(uPrev, puv).rgb;
+  float d = texture2D(uDepth, vUv).r;
+  if (d >= 0.045) { gl_FragColor = vec4(burnAt(vUv), linDepth(d)); return; }
+  vec3 acc = vec3(0.0); float zacc = 0.0, wsum = 0.0;
+  for (int k = 0; k < 12; k++) {
+    float an = float(k) * 0.5236 + 0.26;
+    for (int r = 1; r <= 3; r++) {
+      vec2 o = vec2(cos(an), sin(an) * 1.7778) * float(r) * 0.055;
+      vec2 uv = vUv + o;
+      if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+      float dd = texture2D(uDepth, uv).r;
+      if (dd < 0.045) continue;
+      float w = 1.0 / float(r);
+      acc += burnAt(uv) * w; zacc += linDepth(dd) * w; wsum += w;
     }
-    vec3 hdr = texture2D(uScene, vUv).rgb + texture2D(uBloom, vUv).rgb * uBloomStr;
-    if (uHazeOn > 0.5) hdr += texture2D(uHaze, vUv).rgb;
-    vec3 disp = tonemap(hdr * uExposure);
-    // gun pixels (squashed depth range) are flagged in alpha: the composite keeps their memory
-    // locked to the screen (the gun moves with you) while the world's memory is reprojected
-    float gun = 1.0 - step(0.045, texture2D(uDepth, vUv).r);
-    burnMask = 1.0 - gun;
-    // burn-in: bright regions saturate the retina more than mid-tones
-    // contrast-expanded burn: a dark figure against a lit wall must remain a clear hole in the memory
-    vec3 burn = pow(disp, vec3(1.35)) * (0.6 + 0.9 * smoothstep(0.05, 0.7, luma(disp))) * uGain * burnMask;
-    gl_FragColor = vec4(max(old * uRatio, burn), gun);
-  } else {
-    gl_FragColor = vec4(prevAt(vUv) * uRatio, texture2D(uPrev, vUv).a);
   }
+  gl_FragColor = wsum > 0.0 ? vec4(acc / wsum * 0.8, zacc / wsum) : vec4(0.0, 0.0, 0.0, uFar);
 }`;
+
+// memory projection: a grid over the memory (one quad per cell, instanced); each vertex is the remembered
+// world point (memory uv + stored depth) seen from the CURRENT camera. Output: the memory uv, how much to
+// trust it (cells spanning a depth edge stretch into thin "curtains": low trust), coverage.
+const MEMPROJ_VS = /* glsl */ `
+attribute vec2 aCell;
+uniform sampler2D uMem; uniform vec2 uGrid; uniform vec2 uMemTan; uniform mat3 uMemToCur; uniform vec3 uMemToCurT; uniform mat4 uCurProj;
+varying vec2 vMuv; varying float vOk;
+float zAt(vec2 m) { return max(textureLod(uMem, m, 0.0).a, 0.05); }
+void main() {
+  vec2 c0 = aCell / uGrid, c1 = (aCell + 1.0) / uGrid;
+  vec2 m = mix(c0, c1, position.xy);
+  float a = zAt(c0), b = zAt(vec2(c1.x, c0.y)), c = zAt(vec2(c0.x, c1.y)), d = zAt(c1);
+  float ratio = max(max(a, b), max(c, d)) / min(min(a, b), min(c, d));
+  vOk = 1.0 - smoothstep(1.12, 1.5, ratio);
+  float z = zAt(m);
+  vec3 pc = uMemToCur * vec3((m * 2.0 - 1.0) * uMemTan * z, -z) + uMemToCurT;
+  vMuv = m;
+  gl_Position = uCurProj * vec4(pc, 1.0);
+}`;
+const MEMPROJ_FS = /* glsl */ `
+varying vec2 vMuv; varying float vOk;
+void main() { gl_FragColor = vec4(vMuv, vOk, 1.0); }`;
 
 const COMPOSITE_FS = /* glsl */ `
 ${COMMON}
 uniform sampler2D uScene; uniform sampler2D uBloom; uniform sampler2D uHaze; uniform sampler2D uMem; uniform sampler2D uDirt; uniform sampler2D uDepthC;
 uniform float uExposure; uniform float uBloomStr; uniform float uDirtStr; uniform float uCA; uniform float uHazeOn;
 uniform float uSceneGain; uniform float uMemVisible; uniform float uMemAge; uniform float uMemReproj; uniform float uReduced;
-uniform mat3 uMemRot; uniform vec2 uCurTan; uniform vec2 uMemTan; uniform vec2 uMemTexel;
+uniform sampler2D uMemProj; uniform vec2 uMemTexel; uniform float uMemGain;
 uniform float uGrain; uniform float uFrame; uniform float uGamma; uniform float uVignette; uniform vec2 uRes;
 varying vec2 vUv;
+float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(vh(i), vh(i + vec2(1.0, 0.0)), f.x), mix(vh(i + vec2(0.0, 1.0)), vh(i + vec2(1.0, 1.0)), f.x), f.y); }
 vec3 memAt(vec2 uv, float r) {
   vec2 a = uMemTexel * r, d = a * 0.7071;
   vec3 c = texture2D(uMem, uv).rgb * 0.2;
@@ -196,52 +222,41 @@ void main() {
   hdr += texture2D(uDirt, uv).rgb * bloom * uDirtStr;
   vec3 col = tonemap(hdr * uExposure) * uSceneGain;
 
-  // ---- afterimage
+  // ---- afterimage: a memory of the room, attached to the world
   // where the gun is now, it blocks the view: no afterimage over it (its own burn is never stored)
   float gunNow = 1.0 - smoothstep(0.045, 0.3, texture2D(uDepthC, uv).r);
-  if (uMemVisible > 0.0 && gunNow < 0.99) {
-    vec3 dirV = normalize(vec3((uv * 2.0 - 1.0) * uCurTan, -1.0));
-    vec3 dirC = uMemRot * dirV;
-    vec2 ruv = dirC.z < -0.01 ? (dirC.xy / -dirC.z) / uMemTan * 0.5 + 0.5 : vec2(-1.0);
-    vec2 muv = mix(uv, ruv, uMemReproj);
-    // the gun is never burned in; where it hid the world, fill from the surrounding memory
-    float hole = smoothstep(0.2, 0.8, texture2D(uMem, muv).a);
-    // the memory wavers a little as it fades (never jumps)
-    float wav = smoothstep(0.2, 2.5, uMemAge) * 0.0025;
-    muv += vec2(sin(uv.y * 23.0 + uMemAge * 1.7), cos(uv.x * 19.0 + uMemAge * 1.3)) * wav;
-    if (all(greaterThan(muv, vec2(0.0))) && all(lessThan(muv, vec2(1.0)))) {
-      float blurR = 1.0 + sqrt(uMemAge) * 1.6;
+  if (uMemVisible > 0.0 && uMemGain > 0.0 && gunNow < 0.99) {
+    // which remembered point lies under this pixel now (projected through the current camera, depth-tested)
+    vec4 mp = texture2D(uMemProj, uv);
+    vec2 muv = vec2(-1.0); float trust = 0.0;
+    if (mp.a > 0.5) { muv = mix(uv, mp.xy, uMemReproj); trust = mix(1.0, mp.z, uMemReproj); }
+    // older: the remembered room drifts a little and slowly (never jumps)
+    float vague = smoothstep(1.5, 10.0, uMemAge);
+    vec2 wq = muv * vec2(2.3, 1.6);
+    muv += (vec2(vnoise(wq + vec2(0.0, uMemAge * 0.06)), vnoise(wq + vec2(17.3, -uMemAge * 0.05))) - 0.5) * 0.026 * vague;
+    if (trust > 0.0 && all(greaterThan(muv, vec2(0.0))) && all(lessThan(muv, vec2(1.0)))) {
+      float blurR = 1.0 + 6.0 * smoothstep(0.3, 9.5, uMemAge);
       vec3 m = memAt(muv, blurR);
       vec3 mb = memAt(muv, blurR * 4.0 + 3.0);
-      if (hole > 0.0) {
-        vec3 acc = vec3(0.0); float wsum = 1e-4;
-        for (int k = 0; k < 12; k++) {
-          float an = float(k) * 0.5236;
-          for (int r = 1; r <= 2; r++) {
-            vec2 o = vec2(cos(an), sin(an)) * uMemTexel * float(r) * 38.0;
-            vec4 sm = texture2D(uMem, muv + o);
-            float wk = 1.0 - sm.a;
-            acc += sm.rgb * wk; wsum += wk;
-          }
-        }
-        vec3 fill = acc / wsum * 0.8;
-        m = mix(m, fill, hole); mb = mix(mb, fill, hole);
-      }
       float l = luma(m), lb = luma(mb);
       // flat areas fade first; edges and the brightest shapes outlive them
       float shift = smoothstep(0.02, 0.7, uMemAge);
       float edge = max(0.0, l - lb * 0.85);
-      vec3 warm = m;
-      vec3 phos = vec3(0.58, 1.0, 0.74) * (l * mix(0.9, 0.55, shift) + edge * (1.0 + 1.6 * shift));
-      vec3 mcol = mix(warm, phos, shift);
+      vec3 phos = vec3(0.58, 1.0, 0.74) * (l * mix(0.95, 0.6, vague) + edge * (1.0 + 1.6 * shift));
+      vec3 mcol = mix(m, phos, shift);
+      // the shift re-weights (flat areas fade, edges hold); it never makes a remembered pixel brighter
+      mcol *= min(1.0, l / max(luma(mcol), 1e-5));
       // never saturated red: pull reds toward amber in reduced-flash mode
       if (uReduced > 0.5) mcol = mix(mcol, vec3(luma(mcol)) * vec3(1.0, 0.92, 0.78), 0.5);
-      // the remembered frame has soft borders (it is a memory, not a window)
-      vec2 e = min(muv, 1.0 - muv);
       // a dark shape against a lit surface stays a hole: darken where the pixel is darker than its surround
       float hollow = max(0.0, lb - l) / max(lb, 0.02);
       mcol *= 1.0 - 0.85 * smoothstep(0.08, 0.5, hollow);
-      mcol *= uMemVisible * smoothstep(0.0, 0.12, min(e.x, e.y * 1.6)) * (1.0 - gunNow);
+      // it erodes in patches (fixed to the remembered world, not the screen) as it gets old
+      float er = 0.4 * smoothstep(3.5, 10.5, uMemAge);
+      float patchy = smoothstep(er - 0.12, er + 0.12, vnoise(muv * vec2(6.0, 3.5) + 3.7) * 0.7 + vnoise(muv * vec2(15.0, 9.0)) * 0.3);
+      // the remembered frame has soft borders (it is a memory, not a window)
+      vec2 e = min(muv, 1.0 - muv);
+      mcol *= uMemGain * uMemVisible * trust * patchy * smoothstep(0.0, 0.12, min(e.x, e.y * 1.6)) * (1.0 - gunNow);
       // max, not add/screen: the afterimage can take over from the fading flash but never brighten the screen
       col = max(col, clamp(mcol, 0.0, 1.0));
     }
@@ -267,7 +282,9 @@ void main() {
 export interface CompositeParams {
   exposure: number; bloomStr: number; dirtStr: number; ca: number; hazeOn: boolean; sceneGain: number;
   memVisible: number; memAge: number; memReproj: number; reduced: boolean;
-  curCam: THREE.PerspectiveCamera; memQuat: THREE.Quaternion; memTan: THREE.Vector2;
+  curCam: THREE.PerspectiveCamera; memQuat: THREE.Quaternion; memPos: THREE.Vector3; memTan: THREE.Vector2;
+  /** brightness envelope of the memory at memAge (memoryCurve) */
+  memGain: number;
   grain: number; gamma: number; vignette: number; tonemap: 0 | 1; fullbright: boolean;
 }
 
@@ -275,8 +292,13 @@ export class Post {
   readonly sceneRT: THREE.WebGLRenderTarget;
   private readonly hazeRT: THREE.WebGLRenderTarget;
   private readonly bloomRTs: THREE.WebGLRenderTarget[] = [];
-  private readonly memRTs: THREE.WebGLRenderTarget[];
-  private memCur = 0;
+  private readonly memRT: THREE.WebGLRenderTarget;
+  /** per-pixel memory uv for the current view (projected grid of remembered points) */
+  private readonly memProjRT: THREE.WebGLRenderTarget;
+  private readonly memProjMat: THREE.ShaderMaterial;
+  private readonly memProjScene = new THREE.Scene();
+  private readonly memProjCam = new THREE.Camera();
+  private readonly memGridGeo: THREE.InstancedBufferGeometry;
   private readonly quad = new FullScreenQuad();
   private readonly hazeMat: THREE.ShaderMaterial;
   private readonly preMat: THREE.ShaderMaterial;
@@ -296,7 +318,24 @@ export class Post {
     this.sceneRT = new THREE.WebGLRenderTarget(1, 1, { ...hdr, samples, depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
     this.hazeRT = new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false });
     for (let i = 0; i < (quality === 'low' ? 4 : 6); i++) this.bloomRTs.push(new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false }));
-    this.memRTs = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false }));
+    // rgb = burned frame, a = linear view depth (metres) of the remembered point
+    this.memRT = new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false });
+    this.memProjRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+    const GX = 160, GY = 90;
+    this.memGridGeo = new THREE.InstancedBufferGeometry();
+    this.memGridGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
+    this.memGridGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    const cells = new Float32Array(GX * GY * 2);
+    for (let y = 0, i = 0; y < GY; y++) for (let x = 0; x < GX; x++, i += 2) { cells[i] = x; cells[i + 1] = y; }
+    this.memGridGeo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 2));
+    this.memGridGeo.instanceCount = GX * GY;
+    this.memProjMat = new THREE.ShaderMaterial({
+      vertexShader: MEMPROJ_VS, fragmentShader: MEMPROJ_FS, side: THREE.DoubleSide, depthTest: true, depthWrite: true,
+      uniforms: { uMem: { value: null }, uGrid: { value: new THREE.Vector2(GX, GY) }, uMemTan: { value: new THREE.Vector2(1, 1) }, uMemToCur: { value: new THREE.Matrix3() }, uMemToCurT: { value: new THREE.Vector3() }, uCurProj: { value: new THREE.Matrix4() } },
+    });
+    const gridMesh = new THREE.Mesh(this.memGridGeo, this.memProjMat);
+    gridMesh.frustumCulled = false;
+    this.memProjScene.add(gridMesh);
     this.blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.blackTex.needsUpdate = true;
     const steps = quality === 'low' ? 8 : quality === 'medium' ? 14 : 22;
     const mk = (fs: string, uniforms: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending): THREE.ShaderMaterial =>
@@ -306,12 +345,13 @@ export class Post {
     this.downMat = mk(DOWN_FS, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.upMat = mk(UP_FS, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 } }, THREE.AdditiveBlending);
     const tm = { uTonemap: { value: 0 } };
-    this.memMat = mk(MEM_FS, { ...tm, uDepth: { value: null }, uPrev: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uCapture: { value: 0 }, uRatio: { value: 1 }, uBlur: { value: 0 }, uTexel: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uGain: { value: 1 }, uHazeOn: { value: 0 }, uBloomStr: { value: 0 }, uPrevRot: { value: new THREE.Matrix3() }, uNewTan: { value: new THREE.Vector2(1, 1) }, uPrevTan: { value: new THREE.Vector2(1, 1) } });
+    this.memMat = mk(MEM_FS, { ...tm, uDepth: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uExposure: { value: 1 }, uGain: { value: 1 }, uHazeOn: { value: 0 }, uBloomStr: { value: 0 }, uNear: { value: 0.03 }, uFar: { value: 120 } });
     this.compMat = mk(COMPOSITE_FS, {
       ...tm, uDepthC: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uMem: { value: null }, uDirt: { value: dirt },
       uExposure: { value: 1 }, uBloomStr: { value: 0 }, uDirtStr: { value: 0 }, uCA: { value: 0 }, uHazeOn: { value: 0 },
       uSceneGain: { value: 1 }, uMemVisible: { value: 0 }, uMemAge: { value: 0 }, uMemReproj: { value: 0 }, uReduced: { value: 0 },
-      uMemRot: { value: new THREE.Matrix3() }, uCurTan: { value: new THREE.Vector2(1, 1) }, uMemTan: { value: new THREE.Vector2(1, 1) }, uMemTexel: { value: new THREE.Vector2() },
+      uMemProj: { value: null }, uMemGain: { value: 0 },
+      uMemTexel: { value: new THREE.Vector2() },
       uGrain: { value: 0.03 }, uFrame: { value: 0 }, uGamma: { value: 1 }, uVignette: { value: 0.35 }, uRes: { value: new THREE.Vector2() },
     });
     // the composite shares the tonemap uniform object with the memory pass
@@ -327,8 +367,8 @@ export class Post {
     const hw = Math.max(1, sw >> 1), hh = Math.max(1, sh >> 1);
     this.hazeRT.setSize(hw, hh);
     this.bloomRTs.forEach((rt, i) => rt.setSize(Math.max(1, sw >> (i + 1)), Math.max(1, sh >> (i + 1))));
-    for (const m of this.memRTs) m.setSize(hw, hh);
-    this.memMat.uniforms.uTexel!.value.set(1 / hw, 1 / hh);
+    this.memRT.setSize(hw, hh);
+    this.memProjRT.setSize(hw, hh);
     this.compMat.uniforms.uMemTexel!.value.set(1 / hw, 1 / hh);
     this.compMat.uniforms.uRes!.value.set(w, h);
     this.hazeMat.uniforms.uRes!.value.set(hw, hh);
@@ -374,21 +414,18 @@ export class Post {
     this.bloomValid = true;
   }
 
-  /** advance the afterimage buffer; on capture frames burn the current frame into it */
-  memory(r: THREE.WebGLRenderer, o: { capture: boolean; ratio: number; blur: number; exposure: number; gain: number; hazeOn: boolean; bloomStr: number; prevRot: THREE.Matrix3; newTan: THREE.Vector2; prevTan: THREE.Vector2 }): void {
+  /** burn the current (flash) frame and its depth into the memory; it is not touched again until the next flash */
+  capture(r: THREE.WebGLRenderer, o: { exposure: number; gain: number; hazeOn: boolean; bloomStr: number; near: number; far: number }): void {
     const u = this.memMat.uniforms;
-    u.uPrev!.value = this.memRTs[this.memCur]!.texture;
     u.uScene!.value = this.sceneRT.texture;
     u.uBloom!.value = this.bloomValid ? this.bloomRTs[0]!.texture : this.blackTex;
     u.uHaze!.value = this.hazeRT.texture; u.uHazeOn!.value = o.hazeOn ? 1 : 0; u.uDepth!.value = this.sceneRT.depthTexture;
-    u.uCapture!.value = o.capture ? 1 : 0; u.uRatio!.value = o.ratio; u.uBlur!.value = o.blur;
     u.uExposure!.value = o.exposure; u.uGain!.value = o.gain; u.uBloomStr!.value = o.bloomStr;
-    u.uPrevRot!.value.copy(o.prevRot); u.uNewTan!.value.copy(o.newTan); u.uPrevTan!.value.copy(o.prevTan);
-    this.memCur ^= 1;
-    this.pass(r, this.memMat, this.memRTs[this.memCur]!);
+    u.uNear!.value = o.near; u.uFar!.value = o.far;
+    this.pass(r, this.memMat, this.memRT);
   }
   clearMemory(r: THREE.WebGLRenderer): void {
-    for (const m of this.memRTs) { r.setRenderTarget(m); r.setClearColor(0x000000, 1); r.clear(true, false, false); }
+    r.setRenderTarget(this.memRT); r.setClearColor(0x000000, 1); r.clear(true, false, false);
   }
 
   composite(r: THREE.WebGLRenderer, p: CompositeParams): void {
@@ -397,20 +434,34 @@ export class Post {
     u.uScene!.value = this.sceneRT.texture;
     u.uBloom!.value = this.bloomValid ? this.bloomRTs[0]!.texture : this.blackTex;
     u.uHaze!.value = this.hazeRT.texture;
-    u.uMem!.value = this.memRTs[this.memCur]!.texture;
+    u.uMem!.value = this.memRT.texture;
     u.uDepthC!.value = this.sceneRT.depthTexture;
     u.uExposure!.value = p.exposure; u.uBloomStr!.value = this.bloomValid ? p.bloomStr : 0; u.uDirtStr!.value = this.bloomValid ? p.dirtStr : 0;
     u.uCA!.value = p.ca; u.uHazeOn!.value = p.hazeOn && this.hazeValid ? 1 : 0; u.uSceneGain!.value = p.sceneGain;
     u.uMemVisible!.value = p.fullbright ? 0 : p.memVisible; u.uMemAge!.value = p.memAge; u.uMemReproj!.value = p.memReproj; u.uReduced!.value = p.reduced ? 1 : 0;
-    // rotation taking current view-space directions into the capture camera's view space
-    const inv = p.memQuat.clone().invert().multiply(p.curCam.quaternion);
-    u.uMemRot!.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(inv));
-    const ty = Math.tan((p.curCam.fov * Math.PI) / 360);
-    u.uCurTan!.value.set(ty * p.curCam.aspect, ty);
-    u.uMemTan!.value.copy(p.memTan);
+    if (u.uMemVisible!.value > 0 && p.memGain > 0) this.projectMemory(r, p);
+    u.uMemProj!.value = this.memProjRT.texture;
+    u.uMemGain!.value = p.memGain;
     u.uGrain!.value = p.grain; u.uFrame!.value = this.frame % 1000; u.uGamma!.value = p.gamma; u.uVignette!.value = p.vignette;
     this.setTonemap(p.tonemap);
     this.pass(r, this.compMat, null);
+  }
+
+  /** project the remembered points through the current camera: memory uv per pixel (memProjRT) */
+  private projectMemory(r: THREE.WebGLRenderer, p: CompositeParams): void {
+    const u = this.memProjMat.uniforms;
+    const curInv = p.curCam.quaternion.clone().invert();
+    // memory view -> current view: rotation (current^-1 * memory) and the capture eye in current view space
+    u.uMemToCur!.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(curInv.clone().multiply(p.memQuat)));
+    u.uMemToCurT!.value.copy(p.memPos).sub(p.curCam.position).applyQuaternion(curInv);
+    u.uMemTan!.value.copy(p.memTan);
+    u.uCurProj!.value.copy(p.curCam.projectionMatrix);
+    u.uMem!.value = this.memRT.texture;
+    r.setRenderTarget(this.memProjRT);
+    r.setClearColor(0x000000, 0);
+    r.clear(true, true, false);
+    r.render(this.memProjScene, this.memProjCam);
+    r.setClearColor(0x000000, 1);
   }
 
   get frameIndex(): number { return this.frame; }
@@ -418,7 +469,7 @@ export class Post {
   dispose(): void {
     this.sceneRT.dispose(); this.hazeRT.dispose();
     for (const b of this.bloomRTs) b.dispose();
-    for (const m of this.memRTs) m.dispose();
+    this.memRT.dispose(); this.memProjRT.dispose(); this.memProjMat.dispose(); this.memGridGeo.dispose();
     for (const m of [this.hazeMat, this.preMat, this.downMat, this.upMat, this.memMat, this.compMat]) m.dispose();
     this.quad.dispose(); this.blackTex.dispose(); this.dirt.dispose();
   }
