@@ -4,6 +4,10 @@
  * For each location: a dark frame, the flash frame, then +3, +10, +30, +90 ticks of afterimage.
  * Also: second shot through the first shot's smoke, reduced-flash mode, an afterimage under a
  * camera turn, the death sequence, and per-tier draw-call/triangle counts of a flash frame.
+ * Navigation in the dark (--only nav): the egress-marker constellation in dark frames (Lift Lobby, mid-Spine,
+ * Machine Hall), the same views after 25 s of darkness (dark adaptation) plus contrast-STRETCHED copies, the flash
+ * frame, a flash then a 90-degree turn and 3 m walk with the memory at +1/+3/+6/+10 s (+ a fullbright reference),
+ * and the mean-luminance table (written to docs/screens/nav-luma.json).
  * Usage: node scripts/shots.cjs [--only name] [--quality low|medium|high] [--stats]
  *                               [--extra "&memreproj=0"] [--prefix tag-]
  */
@@ -138,6 +142,139 @@ const LOCATIONS = [
           await page.evaluate((k) => window.__muzzle.step(k), n - t); t = n;
           await shot(page, `${L.name}-${n}.png`);
         }
+      }
+      if (only === 'nav' || only === 'navmem') {
+        // sim time only reaches the renderer through rendered frames (it clamps a frame's step to 3 s): advance in
+        // rendered chunks, keeping the hunter away so the long waits stay undisturbed
+        const advance = async (sec, hunterAt) => {
+          let n = Math.round(sec * 60);
+          while (n > 0) { const k = Math.min(n, 120); await page.evaluate(({ k, h }) => { const m = window.__muzzle; m.teleportHunter(h[0], h[1]); m.step(k); }, { k, h: hunterAt }); await frames(page, 1); n -= k; }
+        };
+        const R = () => page.evaluate(() => ({ adapt: window.__muzzleRender.adapt, mem: window.__muzzleRender.memAge, markers: window.__muzzleRender.markers, stats: { ...window.__muzzleRender.stats } }));
+        // contrast-stretched copy: x gain in linear-ish 8-bit, clearly named
+        const stretch = async (file, gain) => {
+          const out = file.replace('.png', `-STRETCHED-x${gain}.png`);
+          const b64 = await page.evaluate(async ({ b64, gain }) => {
+            const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+            const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+            const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+            const d = g.getImageData(0, 0, c.width, c.height);
+            for (let i = 0; i < d.data.length; i += 4) for (let k = 0; k < 3; k++) d.data[i + k] = Math.min(255, d.data[i + k] * gain);
+            g.putImageData(d, 0, 0);
+            return c.toDataURL('image/png').split(',')[1];
+          }, { b64: fs.readFileSync(path.join(OUT, prefix + file)).toString('base64'), gain });
+          fs.writeFileSync(path.join(OUT, prefix + out), Buffer.from(b64, 'base64'));
+          console.log('  ' + prefix + out);
+        };
+        // luminance of the 3D view only: hide the debug overlay and the HUD text for this section
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        const table = {};
+        const NAV = [
+          { name: 'lobby', x: 4.6, z: 31.4, yaw: -0.95, pitch: 0.06, away: [68.5, 36] },
+          { name: 'spine', x: 31.0, z: 27.5, yaw: -Math.PI / 2, pitch: 0.04, away: [1.5, 27.5] },
+          { name: 'machine-hall', x: 53.4, z: 25.0, yaw: -0.8, pitch: 0.1, away: [1.5, 27.5] },
+          // close to a wall / door frame: where dark adaptation can show anything at all (it ends at ~2 m)
+          { name: 'lobby-near', x: 9.7, z: 25.6, yaw: -Math.PI / 2 - 0.3, pitch: -0.12, away: [68.5, 36] },
+          { name: 'spine-near', x: 33.2, z: 27.9, yaw: Math.PI - 0.35, pitch: -0.12, away: [1.5, 27.5] },
+          { name: 'machine-hall-near', x: 68.9, z: 15.3, yaw: -Math.PI / 2 + 0.3, pitch: -0.1, away: [1.5, 27.5] },
+        ];
+        for (const L of only === 'navmem' ? [] : NAV) {
+          console.log('nav ' + L.name);
+          await place(page, { ...L, hunter: null });
+          await page.evaluate(() => { window.__muzzle.world.player.weapon.mag = 12; }); // a full magazine: no dry fire in this long sequence
+          // a flash (at the floor, behind), then darkness: at +11.6 s the memory is gone and the eyes not yet adapted
+          await page.evaluate((L) => { const m = window.__muzzle; m.look(L.yaw + Math.PI, -1.2); m.pulse('fire'); m.step(1); }, L);
+          await frames(page, 2);
+          await page.evaluate((L) => window.__muzzle.look(L.yaw, L.pitch), L);
+          await advance(11.6, L.away);
+          await page.evaluate((h) => window.__muzzle.teleportHunter(h[0], h[1]), L.away);
+          await shot(page, `nav-${L.name}-dark.png`);
+          const dark = { ...(await lum(page, `nav-${L.name}-dark.png`)), ...(await R()) };
+          await advance(25 - 11.6, L.away);
+          await shot(page, `nav-${L.name}-adapted-25s.png`);
+          const adapted = { ...(await lum(page, `nav-${L.name}-adapted-25s.png`)), ...(await R()) };
+          await stretch(`nav-${L.name}-dark.png`, 8);
+          await stretch(`nav-${L.name}-adapted-25s.png`, 8);
+          await page.evaluate(() => { const m = window.__muzzle; m.pulse('fire'); m.step(1); });
+          await shot(page, `nav-${L.name}-flash.png`);
+          const flash = { ...(await lum(page, `nav-${L.name}-flash.png`)), ...(await R()) };
+          await advance(11.8, L.away);
+          await shot(page, `nav-${L.name}-after-flash-11.8s.png`);
+          const after = { ...(await lum(page, `nav-${L.name}-after-flash-11.8s.png`)), ...(await R()) };
+          table[L.name] = { dark, adapted, flash, afterFlash: after, adaptedOverFlash: +(adapted.mean / flash.mean).toFixed(4) };
+          console.log(`  mean luma: dark ${dark.mean.toFixed(2)} (adapt ${dark.adapt.toFixed(2)}, markers lit ${dark.markers.lit}/${dark.markers.total}) | adapted 25 s ${adapted.mean.toFixed(2)} (adapt ${adapted.adapt.toFixed(2)}) | flash ${flash.mean.toFixed(2)} (adapt ${flash.adapt}) | +11.8 s after it ${after.mean.toFixed(2)} (adapt ${after.adapt.toFixed(2)})`);
+          console.log(`  draw calls/tris: dark ${dark.stats.calls}/${dark.stats.triangles}  flash ${flash.stats.calls}/${flash.stats.triangles}`);
+        }
+        // the memory stays on the world: flash, turn 90 degrees left, walk 3 m; the hunter seen in the flash is gone
+        console.log('nav memory: flash, 90-degree turn, 3 m walk');
+        const M = { x: 54.5, z: 23.6, yaw: -Math.PI / 2, pitch: 0.03, hunter: [60.5, 23.9] };
+        await place(page, M);
+        await advance(2, M.hunter);
+        await place(page, M);
+        await page.evaluate(() => { const m = window.__muzzle; m.world.player.weapon.mag = 12; m.pulse('fire'); m.step(1); });
+        await shot(page, 'nav-memory-0-flash.png');
+        await page.evaluate(() => window.__muzzle.teleportHunter(68.5, 36));
+        const t0 = await page.evaluate(() => window.__muzzle.world.time);
+        // turn left 90 degrees over 0.4 s, then walk 3 m (north into the Cable Vault doorway's direction)
+        await page.evaluate(() => { const m = window.__muzzle; m.setInput({ yawDelta: (Math.PI / 2) / 24 }); m.step(24); m.setInput({}); });
+        await frames(page, 1);
+        const start = await page.evaluate(() => ({ ...window.__muzzle.world.player.pos }));
+        let walked = 0, shotAt1 = false;
+        while (walked < 3) {
+          await page.evaluate(() => { const m = window.__muzzle; m.setInput({ moveZ: 1 }); m.step(6); m.teleportHunter(68.5, 36); });
+          await frames(page, 1);
+          const p = await page.evaluate(() => ({ ...window.__muzzle.world.player.pos, t: window.__muzzle.world.time }));
+          walked = Math.hypot(p.x - start.x, p.z - start.z);
+          if (!shotAt1 && p.t - t0 >= 1) { shotAt1 = true; await page.evaluate(() => window.__muzzle.setInput({})); await shot(page, 'nav-memory-1s.png'); }
+          if (p.t - t0 > 6) break;
+        }
+        await page.evaluate(() => window.__muzzle.setInput({}));
+        const end = await page.evaluate(() => ({ ...window.__muzzle.world.player.pos, yaw: window.__muzzle.world.player.yaw, t: window.__muzzle.world.time }));
+        console.log(`  walked ${walked.toFixed(2)} m, yaw ${(end.yaw * 180 / Math.PI).toFixed(0)} deg, at +${(end.t - t0).toFixed(2)} s`);
+        const memLum = {};
+        const memAt = async (T, name) => {
+          const now = await page.evaluate(() => window.__muzzle.world.time);
+          await advance(Math.max(0, t0 + T - now), [68.5, 36]);
+          await shot(page, name);
+          memLum[T] = (await lum(page, name)).mean;
+        };
+        await memAt(3, 'nav-memory-3s.png');
+        // then turn back toward the remembered view: from 3 m away it must still sit on the same world
+        await page.evaluate(() => { const m = window.__muzzle; m.setInput({ yawDelta: -(Math.PI / 2) / 24 }); m.step(24); m.setInput({}); });
+        await frames(page, 1);
+        await memAt(3.6, 'nav-memory-3.6s-turned-back.png');
+        await memAt(6, 'nav-memory-6s-turned-back.png');
+        await memAt(10, 'nav-memory-10s-turned-back.png');
+        memLum[1] = (await lum(page, 'nav-memory-1s.png')).mean;
+        await page.evaluate(() => window.__muzzle.fullbright(true));
+        await shot(page, 'nav-memory-REFERENCE-fullbright-turned-back.png');
+        await page.evaluate(() => window.__muzzle.fullbright(false));
+        table.memory = { walked: +walked.toFixed(2), endYawDeg: +(end.yaw * 180 / Math.PI).toFixed(1), meanLuma: memLum };
+        // alignment: flash in the Spine, then step 1.6 m on and 0.8 m aside and turn 18 degrees; the memory at +0.5 s
+        // over the true geometry (red = fullbright reference, green = the memory)
+        console.log('nav memory alignment after moving');
+        await place(page, { x: 12.6, z: 27.5, yaw: -Math.PI / 2, pitch: 0.02, hunter: null });
+        await page.evaluate(() => { const m = window.__muzzle; m.world.player.weapon.mag = 12; m.pulse('fire'); m.step(1); });
+        await shot(page, 'nav-memory-align-flash.png');
+        await page.evaluate(() => { const m = window.__muzzle; m.teleport(14.2, 28.3, -1.25); m.look(-1.25, 0.02); m.step(30); });
+        await shot(page, 'nav-memory-align-moved-0.5s.png');
+        await page.evaluate(() => window.__muzzle.fullbright(true));
+        await shot(page, 'nav-memory-align-REFERENCE-fullbright.png');
+        await page.evaluate(() => window.__muzzle.fullbright(false));
+        {
+          const b64 = await page.evaluate(async ({ a, b }) => {
+            const load = async (x) => { const img = new Image(); img.src = 'data:image/png;base64,' + x; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
+            const m = await load(a), r = await load(b);
+            const c = document.createElement('canvas'); c.width = m.width; c.height = m.height; const g = c.getContext('2d'); const o = g.createImageData(m.width, m.height);
+            const L = (d, i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+            for (let i = 0; i < o.data.length; i += 4) { o.data[i] = L(r.data, i); o.data[i + 1] = Math.min(255, 3 * L(m.data, i)); o.data[i + 2] = 0; o.data[i + 3] = 255; }
+            g.putImageData(o, 0, 0); return c.toDataURL('image/png').split(',')[1];
+          }, { a: fs.readFileSync(path.join(OUT, prefix + 'nav-memory-align-moved-0.5s.png')).toString('base64'), b: fs.readFileSync(path.join(OUT, prefix + 'nav-memory-align-REFERENCE-fullbright.png')).toString('base64') });
+          fs.writeFileSync(path.join(OUT, prefix + 'nav-memory-align-OVERLAY-red-reference-green-memory.png'), Buffer.from(b64, 'base64'));
+          console.log('  ' + prefix + 'nav-memory-align-OVERLAY-red-reference-green-memory.png');
+        }
+        if (only === 'nav') fs.writeFileSync(path.join(OUT, prefix + 'nav-luma.json'), JSON.stringify(table, null, 1));
+        console.log('  wrote nav-luma.json');
       }
       if (!only || only === 'smoke') {
         console.log('second shot through the first shot\'s smoke');

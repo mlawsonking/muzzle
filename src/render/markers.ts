@@ -1,0 +1,163 @@
+/**
+ * Emergency egress markers: one tiny self-lit standby pip above every doorway, on both faces of the wall.
+ * In total darkness they form a sparse constellation that says "there are openings there, there and there"
+ * and nothing else: they light nothing (no light sources; a faint halo only), they sit at lintel height where
+ * they cannot outline a wall or a prop, and they are drawn depth-tested so walls and closed doors hide them.
+ *
+ * Rules (from level data, deterministic): green; amber on any doorway into a relay room; white on the lift door.
+ * About a fifth are dead (never the lift's) and four flicker slowly (a soft dip every 2.6-4.4 s: well under 1 Hz,
+ * no hard edges, so no strobing). One instanced draw call for all of them; a minimum on-screen size keeps a
+ * marker readable as a point at 25 m.
+ */
+import * as THREE from 'three';
+import type { Level } from '../sim';
+import { hashStr, smoothstep } from './util';
+
+export type MarkerColor = 'green' | 'amber' | 'white';
+export interface MarkerDef {
+  doorwayId: string;
+  /** doorway index (= DoorState index) */
+  index: number;
+  /** the room whose wall face carries this pip */
+  roomId: string;
+  x: number; y: number; z: number;
+  /** horizontal normal of the wall face (points into roomId) */
+  nx: number; nz: number;
+  color: MarkerColor;
+  dead: boolean;
+  flicker: { period: number; phase: number } | null;
+}
+
+/** Marker placement and state rules from level data (pure: tested in tests/markers.test.ts). */
+export function markerDefs(level: Level): MarkerDef[] {
+  const def = level.def;
+  const relayRooms = new Set(def.relays.map((r) => r.roomId));
+  const out: MarkerDef[] = [];
+  for (const f of level.doorFrames) {
+    const d = def.doorways[f.index]!;
+    const mx = (f.a.x + f.b.x) / 2, mz = (f.a.z + f.b.z) / 2;
+    const color: MarkerColor = d.id === def.lift.doorwayId ? 'white' : relayRooms.has(d.a) || relayRooms.has(d.b) ? 'amber' : 'green';
+    for (const side of [0, 1] as const) {
+      const roomId = side === 0 ? d.a : d.b;
+      const s = side === 0 ? -1 : 1; // frame normal points a -> b: room a's face is on the -n side
+      const nx = f.normal.x * s, nz = f.normal.z * s;
+      const room = def.rooms[level.roomIndex[roomId]!]!;
+      // on the lintel face, just above the frame's header (header top = height + 0.12)
+      const y = Math.min(f.height + 0.22, room.ceiling - 0.1);
+      out.push({ doorwayId: d.id, index: f.index, roomId, x: mx + nx * 0.02, y, z: mz + nz * 0.02, nx, nz, color, dead: false, flicker: null });
+    }
+  }
+  // a fifth dead, four flickering: chosen by a stable hash of doorway + side, never the lift's
+  const key = (m: MarkerDef): number => hashStr(`${m.doorwayId}:${m.roomId}:egress`);
+  const cand = out.filter((m) => m.color !== 'white').sort((a, b) => key(a) - key(b));
+  const nDead = Math.round(out.length / 5);
+  cand.slice(0, nDead).forEach((m) => { m.dead = true; });
+  cand.slice(nDead, nDead + 4).forEach((m) => { const h = key(m); m.flicker = { period: 2.6 + ((h >>> 8) % 1000) / 1000 * 1.8, phase: (h % 997) / 997 }; });
+  return out;
+}
+
+/** Brightness 0..1 of a marker at time t (sim time). Flicker: a soft dip, fundamental <= 0.4 Hz, ramps >= 0.3 s. */
+export function markerLevel(m: MarkerDef, t: number): number {
+  if (m.dead) return 0;
+  if (!m.flicker) return 1;
+  const ph = (((t / m.flicker.period + m.flicker.phase) % 1) + 1) % 1;
+  const dip = smoothstep(0.0, 0.12, ph) * (1 - smoothstep(0.32, 0.46, ph));
+  return 1 - 0.82 * dip;
+}
+
+const HEX: Record<MarkerColor, number> = { green: 0x30ff6a, amber: 0xffa424, white: 0xdfe9ff };
+/** HDR core intensity per colour (white reads brighter to the eye: kept a little lower) */
+const GAIN: Record<MarkerColor, number> = { green: 2.0, amber: 2.1, white: 1.6 };
+
+const VS = /* glsl */ `
+attribute vec3 aCenter; attribute vec2 aNormal; attribute vec3 aColor; attribute float aLevel;
+uniform float uPxPerTan;
+varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol;
+void main() {
+  vec4 cv = viewMatrix * vec4(aCenter, 1.0);
+  float d = -cv.z;
+  vec2 toCam = cameraPosition.xz - aCenter.xz;
+  float face = smoothstep(-0.03, 0.1, dot(toCam / max(length(toCam), 1e-4), aNormal));
+  if (aLevel * face <= 0.002 || d < 0.1) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); return; }
+  float px = d * uPxPerTan;                                  // metres per pixel at this distance
+  vec2 core = max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);   // a 10 x 2.4 cm bar, never under ~4 x 2 px
+  float area = (0.05 * 0.012) / (core.x * core.y);           // energy kept roughly constant when enlarged
+  float halo = max(0.09, 5.0 * px);
+  vec2 ext = core + halo;
+  // every corner at the centre's depth, nudged toward the eye: the halo is never cut by its own wall,
+  // while walls and doors in front still hide the whole marker
+  vec3 cn = cv.xyz * ((d - 0.05) / d);
+  gl_Position = projectionMatrix * vec4(cn.xy + position.xy * ext, cn.z, 1.0);
+  vLocal = position.xy * ext; vCore = core; vHalo = halo;
+  vCol = aColor * aLevel * face * clamp(pow(area, 0.45), 0.3, 1.0);
+}`;
+const FS = /* glsl */ `
+varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol;
+uniform float uHalo;
+void main() {
+  vec2 q = abs(vLocal) / vCore;
+  float core = 1.0 - smoothstep(0.55, 1.0, max(q.x, q.y));
+  float r = length(max(abs(vLocal) - vCore, 0.0)) / vHalo;
+  float halo = exp(-r * r * 5.0) * (1.0 - smoothstep(0.8, 1.0, r));
+  gl_FragColor = vec4(vCol * (core + halo * uHalo), 1.0);
+}`;
+
+export class EgressMarkers {
+  readonly defs: MarkerDef[];
+  readonly mesh: THREE.Mesh;
+  private readonly level: THREE.InstancedBufferAttribute;
+  private readonly mat: THREE.ShaderMaterial;
+  /** markers currently lit and in a drawn room (for the dark-frame reflection pass) */
+  litCount = 0;
+
+  constructor(levelData: Level, selfLitLayer: number) {
+    this.defs = markerDefs(levelData);
+    const n = this.defs.length;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const c = new Float32Array(n * 3), nm = new Float32Array(n * 2), col = new Float32Array(n * 3);
+    const tmp = new THREE.Color();
+    this.defs.forEach((m, i) => {
+      c.set([m.x, m.y, m.z], i * 3); nm.set([m.nx, m.nz], i * 2);
+      tmp.setHex(HEX[m.color]).multiplyScalar(GAIN[m.color]);
+      col.set([tmp.r, tmp.g, tmp.b], i * 3);
+    });
+    g.setAttribute('aCenter', new THREE.InstancedBufferAttribute(c, 3));
+    g.setAttribute('aNormal', new THREE.InstancedBufferAttribute(nm, 2));
+    g.setAttribute('aColor', new THREE.InstancedBufferAttribute(col, 3));
+    this.level = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+    this.level.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aLevel', this.level);
+    g.instanceCount = n;
+    this.mat = new THREE.ShaderMaterial({
+      vertexShader: VS, fragmentShader: FS,
+      uniforms: { uPxPerTan: { value: 0.002 }, uHalo: { value: 0.1 } },
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, transparent: true, toneMapped: false,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.name = 'egress-markers';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+    this.mesh.castShadow = false; this.mesh.receiveShadow = false;
+    this.mesh.layers.set(0);
+    this.mesh.layers.enable(selfLitLayer);
+  }
+
+  /** per frame: flicker, and only markers in rooms that are being drawn (so nothing shows through culled walls) */
+  update(t: number, visible: (roomId: string) => boolean, cam: THREE.Vector3, fov: number, targetHeight: number): void {
+    const a = this.level.array as Float32Array;
+    let lit = 0;
+    this.defs.forEach((m, i) => {
+      const dist = Math.hypot(m.x - cam.x, m.z - cam.z);
+      const v = visible(m.roomId) ? markerLevel(m, t) * (1 - smoothstep(40, 46, dist)) : 0;
+      a[i] = v;
+      if (v > 0.01) lit++;
+    });
+    this.litCount = lit;
+    this.level.needsUpdate = true;
+    this.mat.uniforms.uPxPerTan!.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, targetHeight);
+  }
+
+  dispose(): void { this.mesh.geometry.dispose(); this.mat.dispose(); }
+}

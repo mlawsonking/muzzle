@@ -43,3 +43,23 @@ export function readSettings(s: Settings | null | undefined): RenderSettings {
     gamma: num('gamma', 0.8, 1.4, 1),
   };
 }
+
+/**
+ * Optional strength of the dark-adaptation term (settings field `darkAdaptation`, 0..1.5, default 1). Read
+ * defensively: the UI does not offer it yet; 0 turns the effect off.
+ */
+export function readAdaptScale(s: unknown): number {
+  const v = (s as Record<string, unknown> | null | undefined)?.darkAdaptation;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1.5, Math.max(0, v)) : 1;
+}
+
+/**
+ * DoorState for a doorway index. world.doors only holds doorways that HAVE a door (DoorState.index is the
+ * doorway index), so it must never be indexed by doorway index directly. Cached per doors array.
+ */
+const doorIndexCache = new WeakMap<readonly { index: number }[], Map<number, unknown>>();
+export function doorAt<T extends { index: number }>(doors: readonly T[], doorwayIndex: number): T | undefined {
+  let m = doorIndexCache.get(doors) as Map<number, T> | undefined;
+  if (!m || m.size !== doors.length) { m = new Map(doors.map((d) => [d.index, d])); doorIndexCache.set(doors, m); }
+  return m.get(doorwayIndex);
+}

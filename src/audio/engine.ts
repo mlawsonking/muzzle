@@ -22,11 +22,15 @@ import { propagate, roomAt, type HunterState, type Propagation, type SimEvent, t
 import { SoundBank } from './bank';
 import { clamp, dbToLin, linToDb, Rand, smoothstep } from './dsp';
 import { buildIR, roomAcoustics, type RoomAcousticInfo, type RoomShape } from './impulse';
+import { nearestContact, nearPortals } from './nav';
 import { occlusionCutoff, occlusionHighpass, outputGain, propagationDelay, type DynamicRange } from './mapping';
 import { TRIM_DB } from './synth';
 
-/** beacons = the player's wayfinding cues (unthrown relays tick, the powered lift panel chimes) */
-export interface AudioLayers { ambience: boolean; body: boolean; score: boolean; presence: boolean; beacons: boolean }
+/**
+ * beacons = the player's wayfinding cues (unthrown relays tick, the powered lift panel chimes);
+ * nav = navigating blind by touch and ear (wall scuff, bumps, the air of an open doorway): presentation only
+ */
+export interface AudioLayers { ambience: boolean; body: boolean; score: boolean; presence: boolean; beacons: boolean; nav: boolean }
 export interface MuzzleAudioOptions {
   /** render into this context instead of creating a realtime AudioContext (offline harness) */
   context?: BaseAudioContext;
@@ -53,6 +57,8 @@ export type AudioDebugInfo = {
   buildMs: number;
   /** wayfinding cues played so far (relay ticks, lift chimes) */
   beacons: number;
+  /** navigation cues: touching / bumps so far / scuff gain / open doorways leaking in (doorway id, side -1 left .. +1 right, gain) */
+  nav: { touching: string | null; bumps: number; scuff: number; portals: Array<{ id: string; beyond: string; side: number; gain: number }> };
   last: DebugSound[];
 };
 export interface MuzzleAudio extends AudioEngine {
@@ -281,7 +287,7 @@ const MODE_THREAT: Record<string, number> = { dormant: 0, roam: 0.1, investigate
 
 // ------------------------------------------------------------------ the engine
 export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
-  const layersOn: AudioLayers = { ambience: true, body: true, score: true, presence: true, beacons: true, ...(opts.layers ?? {}) };
+  const layersOn: AudioLayers = { ambience: true, body: true, score: true, presence: true, beacons: true, nav: true, ...(opts.layers ?? {}) };
   const rand = new Rand(opts.seed ?? ((Math.random() * 2 ** 32) >>> 0));
   const offline = !!opts.context;
 
@@ -336,6 +342,13 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   let menuPaused = false;
   const nextBeacon = new Map<string, number>();
   let beaconCount = 0;
+  // navigation by touch and ear (built on first use)
+  interface PortalChan { airLP: BiquadFilterNode; airG: GainNode; rumLP: BiquadFilterNode; rumG: GainNode; out: GainNode; panner: PannerNode; widen: StereoPannerNode; send: GainNode; slot: ReverbSlot | null; id: string | null }
+  let scuffGain: GainNode | null = null, scuffPan: StereoPannerNode | null = null;
+  const portalCh: PortalChan[] = [];
+  let navPrevVel = { x: 0, z: 0 };
+  let nextBump = 0, bumpCount = 0;
+  const navDbg: AudioDebugInfo['nav'] = { touching: null, bumps: 0, scuff: 0, portals: [] };
 
   // ---------------------------------------------------------------- setup
   function buildGraph(c: BaseAudioContext): void {
@@ -496,6 +509,8 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     for (const v of voices) v.stop(t);
     for (const h of heads) h.stop(t);
     nextBeacon.clear();
+    silenceNav(t);
+    navPrevVel = { x: 0, z: 0 }; nextBump = 0;
     ended = null; paused = false; chargeUntil = -1; chargeDrop = false; listeningUntil = -1;
     fatigue = 0; threat = 0; stalkness = 0; exertion = 0; holding = false; breathDebt = 0;
     lastTick = -1; listenerInit = false; listenerRoom = null;
@@ -861,6 +876,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     for (const tr of tracks.values()) tr.presence?.stop(tc + 0.01, 0.01);
     tracks.clear();
     hold(tinGain.gain, tc); tinGain.gain.linearRampToValueAtTime(0, tc + 0.01);
+    silenceNav(tc);
     const h = allocHead(now); h.setBus(stingBus); h.route(null, null);
     setNow(h.gain.gain, dbToLin(-9), now); setNow(h.pan.pan, 0, now);
     h.play(bank!.pick('sting-death'), tc + 0.9);
@@ -869,6 +885,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     if (ended) return;
     ended = 'won';
     hold(cut.gain, now); cut.gain.linearRampToValueAtTime(0, now + 3);
+    silenceNav(now);
     for (const s of sustained.values()) s.stop(now + 2.5, 0.5);
     sustained.clear();
     const h = allocHead(now); h.setBus(stingBus); h.route(null, null);
@@ -1140,6 +1157,121 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     }
   }
 
+  // ---------------------------------------------------------------- navigating blind: touch and the air of doorways
+  /**
+   * Presentation only (never emitted into the sim; the hunter cannot hear any of it), derived from the sim's
+   * public state: the player's position/velocity, the level's walls/props/doorways and the door states.
+   *  - a soft sleeve/palm scuff while the body slides along a wall, closed door or prop (wall-following is audible)
+   *  - a small dull bump when walking into one
+   *  - within ~2 m of an OPEN doorway the room tone and reverb of the space beyond leak in from that side
+   */
+  const NAV = {
+    touch: 0.05,          // contact tolerance beyond the body radius (m)
+    scuffDb: -31,         // scuff gain at walking speed
+    bumpDb: -40, bumpMinSpeed: 0.5, bumpCooldown: 0.45,
+    portalRadius: 2.4, portalNear: 0.5, portalFar: 2.2,
+    leakDb: 23,           // the beyond room's tone, relative to its own room-tone level
+    portalSend: 0.06,     // into the beyond room's reverb (diffuse wash from that side)
+  } as const;
+
+  function buildNav(c: BaseAudioContext): void {
+    if (!bank || scuffGain) return;
+    const loop = (name: string, offset: number): AudioBufferSourceNode => {
+      const s = c.createBufferSource(); s.buffer = bank!.pick(name); s.loop = true; s.start(c.currentTime, offset); persistent.push(s); return s;
+    };
+    scuffGain = c.createGain(); scuffGain.gain.value = 0;
+    scuffPan = c.createStereoPanner();
+    loop('wall-scuff', rand.range(0, 4)).connect(scuffGain).connect(scuffPan).connect(bodyBus);
+    for (let i = 0; i < 2; i++) {
+      const airLP = c.createBiquadFilter(); airLP.type = 'lowpass'; airLP.Q.value = 0.5; airLP.frequency.value = 1200;
+      const airG = c.createGain(); airG.gain.value = 0;
+      const rumLP = c.createBiquadFilter(); rumLP.type = 'lowpass'; rumLP.Q.value = 0.5; rumLP.frequency.value = 120;
+      const rumG = c.createGain(); rumG.gain.value = 0;
+      const out = c.createGain(); out.gain.value = 0;
+      const panner = makePanner(c);
+      const widen = c.createStereoPanner();
+      const send = c.createGain(); send.gain.value = 0;
+      loop('air-loop', 2.7 + i * 3.1).connect(airLP).connect(airG).connect(out);
+      loop('rumble-loop', 1.1 + i * 2.3).connect(rumLP).connect(rumG).connect(out);
+      out.connect(panner).connect(widen).connect(worldBus);
+      out.connect(send);
+      portalCh.push({ airLP, airG, rumLP, rumG, out, panner, widen, send, slot: null, id: null });
+    }
+  }
+  function silenceNav(t: number): void {
+    if (scuffGain) { hold(scuffGain.gain, t); scuffGain.gain.linearRampToValueAtTime(0, t + 0.02); }
+    for (const ch of portalCh) { hold(ch.out.gain, t); ch.out.gain.linearRampToValueAtTime(0, t + 0.02); hold(ch.send.gain, t); ch.send.gain.linearRampToValueAtTime(0, t + 0.02); ch.id = null; }
+    navDbg.touching = null; navDbg.scuff = 0; navDbg.portals = [];
+  }
+
+  function updateNav(world: World, now: number): void {
+    if (!layersOn.nav || !bank || !ctx) return;
+    if (!scuffGain) buildNav(ctx);
+    const p = world.player;
+    const lvl = world.level;
+    const alive = p.alive && world.phase === 'playing';
+    const vx = p.vel.x, vz = p.vel.z, speed = Math.hypot(vx, vz);
+    // ---- touch
+    const con = alive ? nearestContact(lvl, world.doors, p.pos.x, p.pos.z, p.radius + 0.4) : null;
+    const touching = !!con && con.dist <= p.radius + NAV.touch;
+    navDbg.touching = touching && con ? con.kind : null;
+    const scuff = touching && speed > 0.2 ? dbToLin(NAV.scuffDb) * clamp(speed / 1.6, 0, 1.4) * (p.crouching ? 1.25 : 1) : 0;
+    navDbg.scuff = Math.round(scuff * 1e4) / 1e4;
+    glide(scuffGain!.gain, scuff, now, scuff > scuffGain!.gain.value ? 0.03 : 0.07);
+    if (con) glide(scuffPan!.pan, clamp(azimuthSin({ x: con.px, z: con.pz }) * 0.8, -0.85, 0.85), now, 0.05);
+    // bump: the body was moving INTO the obstacle and has just been stopped by it
+    if (touching && con) {
+      const into = -(navPrevVel.x * con.nx + navPrevVel.z * con.nz);
+      const intoNow = -(vx * con.nx + vz * con.nz);
+      if (into > NAV.bumpMinSpeed && intoNow < into * 0.4 && now >= nextBump) {
+        const g = dbToLin(NAV.bumpDb + 6 * clamp((into - 1.6) / 2.6, -0.5, 1) + (con.kind === 'door' ? 2 : 0));
+        playHead(bodyBus, bank.pick('wall-bump'), g, now, { pan: clamp(azimuthSin({ x: con.px, z: con.pz }) * 0.7, -0.8, 0.8), rate: (con.kind === 'door' ? 1.15 : 1) * rand.range(0.95, 1.05), sendRoom: listenerRoom, sendGain: g * 0.25 });
+        nextBump = now + NAV.bumpCooldown;
+        bumpCount++; navDbg.bumps = bumpCount;
+      }
+    }
+    navPrevVel = { x: vx, z: vz };
+    // ---- the air of open doorways (closed doors are not portals: nothing leaks through them)
+    const ports = alive ? nearPortals(lvl, world.doors, listenerRoom, p.pos.x, p.pos.z, NAV.portalRadius).slice(0, portalCh.length) : [];
+    const used = new Set<number>();
+    const dbg: AudioDebugInfo['nav']['portals'] = [];
+    for (const pt of ports) {
+      let ci = portalCh.findIndex((c, i) => c.id === pt.doorwayId && !used.has(i));
+      if (ci < 0) ci = portalCh.findIndex((c, i) => !used.has(i) && !ports.some((q) => q.doorwayId === c.id));
+      if (ci < 0) continue;
+      used.add(ci);
+      const ch = portalCh[ci]!;
+      const fresh = ch.id !== pt.doorwayId;
+      ch.id = pt.doorwayId;
+      const far = rooms.get(pt.beyond);
+      const tone = ROOM_TONE[far?.kind ?? 'default'] ?? ROOM_TONE['default']!;
+      // bigger spaces beyond leak more (and darker); the dead chamber leaks nothing
+      const size = far ? clamp(Math.log10(Math.max(1, far.ac.volume) / 60) / 1.6, 0, 1) : 0.3;
+      const k = (1 - smoothstep(NAV.portalNear, NAV.portalFar, pt.dist)) * pt.open;
+      const level = dbToLin(NAV.leakDb + 4 * size) * k;
+      // the source sits a metre into the room beyond, at head height: heard from that side
+      const pos = { x: pt.x + pt.nx * 1.0, y: 1.5, z: pt.z + pt.nz * 1.0 };
+      const tau = fresh ? 0 : 0.06;
+      setPannerPos(ch.panner, pos, now, tau);
+      const side = azimuthSin(pos);
+      glide(ch.widen.pan, clamp(side * 0.55, -0.7, 0.7), now, 0.06);
+      glide(ch.airLP.frequency, tone.airLP * (1.1 - 0.4 * size), now, 0.2);
+      glide(ch.airG.gain, dbToLin(tone.air), now, 0.2);
+      glide(ch.rumLP.frequency, tone.rumbleLP, now, 0.2);
+      glide(ch.rumG.gain, dbToLin(tone.rumble - 6 + 6 * size), now, 0.2);
+      glide(ch.out.gain, level, now, 0.08);
+      const slot = far && !far.ac.anechoic ? slotFor(pt.beyond, now) : null;
+      if (slot) {
+        if (ch.slot !== slot) { try { ch.send.disconnect(); } catch { /* none */ } ch.send.connect(slot.input); ch.slot = slot; }
+        glide(ch.send.gain, level * NAV.portalSend * (0.5 + size), now, 0.08);
+        if (slot.roomId !== listenerRoom) setPannerPos(slot.rpan, pos, now, 0.08);
+      } else glide(ch.send.gain, 0, now, 0.08);
+      dbg.push({ id: pt.doorwayId, beyond: pt.beyond, side: Math.round(side * 100) / 100, gain: Math.round(level * 1e4) / 1e4 });
+    }
+    portalCh.forEach((ch, i) => { if (!used.has(i)) { glide(ch.out.gain, 0, now, 0.1); glide(ch.send.gain, 0, now, 0.1); ch.id = null; } });
+    navDbg.portals = dbg;
+  }
+
   // ---------------------------------------------------------------- frame update
   function update(world: World, frameEvents: readonly SimEvent[]): void {
     const c = ctx;
@@ -1162,6 +1294,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     const doSustain = now >= nextSustain;
     if (doSustain) { nextSustain = now + 1 / SUSTAIN_HZ; updateSustained(world, now); }
     updateBeacons(world, now);
+    updateNav(world, now);
     updateHunters(world, now, dt, doSustain);
     updateBody(world, now, dt);
     updateAmbience(world, now, dt);
@@ -1238,7 +1371,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         voices: n.v, headVoices: n.h, peakVoices, sustained: sustained.size + [...tracks.values()].filter((t) => t.presence).length,
         reverbSlots: slots.size, listenerRoom, threat: Math.round(threat * 100) / 100, hunterDist: hunterDist === null ? null : Math.round(hunterDist * 10) / 10,
         hunterListening: anyListening, fatigue: Math.round(fatigue * 100) / 100, anechoic: Math.round(anechoic * 100) / 100,
-        buffersBuilt: bank?.builtCount ?? 0, buildMs: Math.round(bank?.buildMs ?? 0), beacons: beaconCount, last: lastSounds.slice(),
+        buffersBuilt: bank?.builtCount ?? 0, buildMs: Math.round(bank?.buildMs ?? 0), beacons: beaconCount, nav: { ...navDbg, portals: navDbg.portals.slice() }, last: lastSounds.slice(),
       };
     },
     dispose(): void {

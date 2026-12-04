@@ -4,7 +4,9 @@
  * stereo WAVs and spectrogram PNGs to docs/audio/, analyses them and asserts:
  *   no clipping / no NaN, gunshot-to-footstep ratio band, ILD tracks azimuth, occlusion removes
  *   HF, reverb tail ordering anechoic < small < spine < machine hall, anechoic noise-floor drop,
- *   night mode quieter, no voice leak.
+ *   night mode quieter, no voice leak; navigation cues (wall scuff on the touching side, one bump per
+ *   collision, the air of an open doorway lateralised to its side and absent behind a closed door) and
+ *   the player's own footstep echo growing with room size.
  * Usage: node scripts/audio-render.cjs [--no-files] [scene ...]
  */
 const fs = require('node:fs');
@@ -58,7 +60,7 @@ function windowRmsDb(L, R, sr, a, b, win = 0.05) {
   return out;
 }
 /** scenes whose point is that (almost) nothing is heard */
-const MAY_BE_SILENT = new Set(['beacon-25m', 'beacon-door-closed']);
+const MAY_BE_SILENT = new Set(['beacon-25m', 'beacon-door-closed', 'nav-free', 'nav-door-closed']);
 const pct = (arr, p) => { const s = [...arr].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
 function corr(a, b) { const n = a.length, ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n; let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; } return sab / Math.sqrt(saa * sbb); }
 
@@ -202,6 +204,72 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     check(probe(r, 'voicesEnd') === 0, 'lift-chime: no voice left playing after the cues stop', probe(r, 'voicesEnd'));
     report.liftChime = { peakDb: +before.toFixed(1), afterCallPeakDb: +after.toFixed(1), chimes: a };
   }
+  // ---------------------------------------------------------- navigation by touch and ear (presentation only)
+  const navOf = (r) => r.probes.filter((p) => p[0] === 'nav').map((p) => p[1]);
+  const band = (x, lo, hi) => biquadLP(biquadHP(x, sr, lo), sr, hi);
+  const rmsDb = (r, a, b, lo = 0, hi = 0) => {
+    const i0 = Math.floor(a * sr), i1 = Math.floor(b * sr);
+    const L = lo ? band(r.Ld, lo, hi) : r.Ld, Rr = lo ? band(r.Rd, lo, hi) : r.Rd;
+    return { L: db(energy(L, i0, i1) / Math.max(1, i1 - i0)), R: db(energy(Rr, i0, i1) / Math.max(1, i1 - i0)), both: db((energy(L, i0, i1) + energy(Rr, i0, i1)) / (2 * Math.max(1, i1 - i0))) };
+  };
+  report.nav = {};
+  if (R['nav-wall-slide'] && R['nav-free']) {
+    const r = R['nav-wall-slide'], n = navOf(r), last = n[n.length - 1];
+    const slide = n.filter((p) => p.t > 2.4 && p.t < 5.8);
+    const touchShare = slide.filter((p) => p.touching && p.scuff > 0).length / Math.max(1, slide.length);
+    const s0 = rmsDb(r, 2.5, 5.8, 500, 4000), f0 = rmsDb(R['nav-free'], 1.0, 3.8, 500, 4000), stillAfter = rmsDb(r, 6.4, 7.4);
+    report.nav.wallSlide = { touchShare: +touchShare.toFixed(2), bumps: last.bumps, slideDb: +s0.both.toFixed(1), freeDb: +f0.both.toFixed(1), ildRminusL: +(s0.R - s0.L).toFixed(1), afterStopDb: +stillAfter.both.toFixed(1) };
+    check(touchShare > 0.9, 'wall-slide: the body is detected touching the wall while sliding along it', report.nav.wallSlide.touchShare);
+    check(s0.both > f0.both + 15 && s0.both > -75, 'wall-slide: an audible scuff (500-4000 Hz) > 15 dB over walking free in the middle of the corridor', { slide: report.nav.wallSlide.slideDb, free: report.nav.wallSlide.freeDb });
+    check(s0.L > s0.R + 3, 'wall-slide: the scuff is on the side of the wall (left ear louder by > 3 dB)', report.nav.wallSlide.ildRminusL);
+    check(last.bumps === 1, 'wall-slide: exactly one bump (stepping into the wall), none while sliding', last.bumps);
+    check(stillAfter.both < s0.both - 20, 'wall-slide: the scuff stops when the body stops', report.nav.wallSlide.afterStopDb);
+  }
+  if (R['nav-bump']) {
+    const r = R['nav-bump'], n = navOf(r), last = n[n.length - 1];
+    const hit = n.find((p) => p.bumps > 0);
+    const pk = lvl(r, 0.5, 1.8), before = lvl(r, 0.05, 0.5), pushing = rmsDb(r, 1.9, 3.4);
+    report.nav.bump = { bumps: last.bumps, at: hit ? hit.t : null, peakDb: +pk.toFixed(1), beforeDb: +before.toFixed(1), pushingRmsDb: +pushing.both.toFixed(1) };
+    check(last.bumps === 1 && pk > -55 && before < -90, 'bump: walking into a wall makes one small dull bump (peak > -55 dBFS), nothing before', report.nav.bump);
+    check(pushing.both < -80, 'bump: no scuff while pushing head-on into the wall', report.nav.bump.pushingRmsDb);
+  }
+  if (R['nav-free']) {
+    const n = navOf(R['nav-free']);
+    check(n.every((p) => !p.touching && p.bumps === 0 && p.portals.length === 0), 'nav-free: walking the middle of the corridor: no contact, no bump, no doorway cue');
+  }
+  if (R['nav-door-open'] && R['nav-door-closed']) {
+    const ro = R['nav-door-open'], rc = R['nav-door-closed'], no = navOf(ro), nc = navOf(rc);
+    const near = no.filter((p) => Math.abs(p.x - 40) < 1.2), far = no.filter((p) => Math.abs(p.x - 40) > 3.2);
+    const t0 = near[0].t, t1 = near[near.length - 1].t;
+    const o = rmsDb(ro, t0, t1), ob = rmsDb(ro, t0, t1, 300, 4000), c = rmsDb(rc, t0, t1), farDb = far.length ? rmsDb(ro, Math.max(0.2, far[0].t), far[0].t + 0.6).both : -200;
+    const sides = near.flatMap((p) => p.portals.filter((q) => q.id === 'd_spine_instr').map((q) => q.side));
+    report.nav.doorway = { window: [+t0.toFixed(2), +t1.toFixed(2)], openDb: +o.both.toFixed(1), closedDb: +c.both.toFixed(1), farDb: +farDb.toFixed(1), ildRminusL: +(o.R - o.L).toFixed(1), ildBandRminusL: +(ob.R - ob.L).toFixed(1), meanSide: +(sides.reduce((a, b) => a + b, 0) / Math.max(1, sides.length)).toFixed(2), beyond: near[0].portals[0] && near[0].portals[0].beyond, doorOpen: probe(ro, 'door'), doorClosed: probe(rc, 'door') };
+    check(sides.length > 0 && near.every((p) => p.portals.some((q) => q.id === 'd_spine_instr' && q.beyond === 'instrument_store')), 'doorway: passing the open Instrument Store door, its air is present', report.nav.doorway.beyond);
+    check(o.both > -72 && o.both > c.both + 20, 'doorway: clearly audible at the open doorway (> 20 dB over the same walk past it closed)', { open: report.nav.doorway.openDb, closed: report.nav.doorway.closedDb });
+    check(o.R > o.L + 3 && ob.R > ob.L + 6 && report.nav.doorway.meanSide > 0.3, 'doorway: lateralised to the doorway\'s side (right ear louder: > 3 dB broadband, > 6 dB in 300-4000 Hz)', { ild: report.nav.doorway.ildRminusL, ildBand: report.nav.doorway.ildBandRminusL, side: report.nav.doorway.meanSide });
+    check(nc.every((p) => !p.portals.some((q) => q.id === 'd_spine_instr')), 'doorway: the closed door leaks nothing (no cue from it on the whole walk)');
+    check(farDb < o.both - 12, 'doorway: local (> 3 m from the opening it is > 12 dB down)', { near: report.nav.doorway.openDb, far: report.nav.doorway.farDb });
+  }
+  {
+    const E = {};
+    for (const room of ['records', 'spine', 'machine_hall']) {
+      const r = R['echo-' + room]; if (!r) continue;
+      const L = band(r.Ld, 300, 3000), Rr = band(r.Rd, 300, 3000), win = Math.floor(sr * 0.01);
+      let mi = 0, me = 0; for (let i = Math.floor(0.3 * sr); i + win < Math.floor(1.3 * sr); i += win) { const e = energy(L, i, i + win) + energy(Rr, i, i + win); if (e > me) { me = e; mi = i; } }
+      const late = (energy(L, mi + Math.floor(0.12 * sr), mi + Math.floor(0.5 * sr)) + energy(Rr, mi + Math.floor(0.12 * sr), mi + Math.floor(0.5 * sr))) / (0.38 * sr);
+      const direct = (energy(L, mi, mi + Math.floor(0.03 * sr)) + energy(Rr, mi, mi + Math.floor(0.03 * sr))) / (0.03 * sr);
+      E[room] = { lateToDirectDb: +(db(late) - db(direct)).toFixed(1), tail30: +decayAfter(r.Ld, r.Rd, sr, mi - win, Math.floor(2.5 * sr), 30).toFixed(2), room: probe(r, 'room') };
+    }
+    if (Object.keys(E).length === 3) {
+      report.nav.stepEcho = E;
+      console.log('   step echo', JSON.stringify(E));
+      check(E.records.lateToDirectDb < E.spine.lateToDirectDb && E.spine.lateToDirectDb < E.machine_hall.lateToDirectDb, 'own footstep echo (late/direct energy) grows: small office < corridor < hall', E);
+      check(E.machine_hall.lateToDirectDb - E.spine.lateToDirectDb > 3 && E.spine.lateToDirectDb - E.records.lateToDirectDb > 3, 'own footstep echo: > 3 dB apart between office, corridor and hall', E);
+      check(E.records.tail30 < E.spine.tail30 && E.spine.tail30 < E.machine_hall.tail30, 'own footstep echo: tail (-30 dB) longer in bigger rooms', E);
+    }
+  }
+  for (const n of ['nav-wall-slide', 'nav-bump', 'nav-door-open', 'nav-door-closed', 'nav-free']) if (R[n]) check(R[n].voicesEnd.voices === 0 && R[n].voicesEnd.headVoices === 0, `${n}: no voice left playing at the end`, R[n].voicesEnd);
+
   if (R['test-sound']) {
     const r = R['test-sound'], m = Object.fromEntries(r.marks);
     const shot = lvl(r, m.shot, m.shot + 0.5), test = lvl(r, m.test, m.test + 0.5);
@@ -317,6 +385,9 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
       'anechoic.wav': cat(['anechoic']), 'charge.wav': cat(['charge']), 'reload.wav': cat(['reload']), 'world.wav': cat(['world']),
       'beacons.wav': cat(['beacon-5m', 'beacon-12m', 'beacon-25m', 'beacon-door-open', 'beacon-door-closed', 'beacon-throw', 'lift-chime']),
       'death-win-mid.wav': cat(['death-mid', 'win-mid']),
+      'nav-touch.wav': cat(['nav-wall-slide', 'nav-bump', 'nav-free']),
+      'nav-doorway-open-vs-closed.wav': cat(['nav-door-open', 'nav-door-closed']),
+      'step-echo-by-room.wav': cat(['echo-records', 'echo-spine', 'echo-machine_hall']),
     };
     for (const [f, [L, Rr]] of Object.entries(outs)) if (L.length) writeWav(path.join(OUT, f), L, Rr, sr);
     const spec = (f, n, a, b, N) => { if (R[n]) spectrogram(path.join(OUT, f), R[n].Ld, R[n].Rd, sr, a, b, N); };

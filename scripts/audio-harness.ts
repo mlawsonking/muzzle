@@ -63,6 +63,8 @@ const at = (t: number, c: SceneCtx): boolean => c.k === Math.round(t * FPS);
 const every = (period: number, c: SceneCtx, from = 0, to = Infinity): boolean => c.t >= from && c.t < to && c.k % Math.max(1, Math.round(period * FPS)) === 0;
 const stepLoud = (speed: number, mat: string): number => 60 + 10 * Math.log10(Math.max(0.3, speed) / 1.5) + (mat === 'water' ? 10 : mat === 'grate' ? 5 : 0);
 const CLEAN: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false, beacons: false };
+/** only the navigation cues (wall scuff, bumps, doorway air) */
+const NAV_ONLY: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false, beacons: false, nav: true };
 /** only the wayfinding beacons */
 const BEACONS_ONLY: Partial<AudioLayers> = { ambience: false, body: false, score: false, presence: false, beacons: true };
 const RELAY_EAST = { x: 69.55, z: 14.5 };
@@ -99,7 +101,59 @@ function gunScene(room: string, x: number, z: number, yaw: number, night = false
   };
 }
 
+/** probe the navigation debug state every 0.1 s */
+function navProbe(c: SceneCtx): void {
+  if (c.k % 6 === 0) { const n = c.audio.getDebugInfo().nav; const p = c.world.player; c.probe('nav', { t: c.t, x: p.pos.x, z: p.pos.z, touching: n.touching, bumps: n.bumps, scuff: n.scuff, portals: n.portals }); }
+}
+/** walk east along the Spine 1 m from its south wall, past the Instrument Store doorway (x 40, on the right) */
+function passDoorScene(open: boolean): Scene {
+  return {
+    dur: 7.5, layers: NAV_ONLY,
+    setup(w) { openDoor(w, 'd_spine_instr', open); openDoor(w, 'd_vault_spine', false); openDoor(w, 'd_spine_ante', false); place(w, 35.5, 28.0, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { navProbe(c); if (at(0.05, c)) c.probe('door', c.world.doors.find((d) => d.doorwayId === 'd_spine_instr')?.openAmount); return { input: c.t > 0.5 && c.t < 6.6 ? { moveZ: 1 } : {} }; },
+  };
+}
+/** one footstep then silence, in a room of a given size (the step's own echo) */
+function stepEchoScene(x: number, z: number, yaw: number): Scene {
+  return {
+    dur: 2.6, layers: { ambience: false, score: false, presence: false, beacons: false, body: true, nav: false },
+    setup(w) { place(w, x, z, yaw); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { if (at(0.1, c)) c.probe('room', c.world.player.roomId); return { input: c.t < 0.62 ? { moveZ: 1 } : {} }; },
+  };
+}
+
 const SCENES: Record<string, () => Scene> = {
+  /** strafe left into the Spine's north wall (a bump), then walk east pressed against it (a scuff, on the left) */
+  'nav-wall-slide': () => ({
+    dur: 7.5, layers: NAV_ONLY,
+    setup(w) { place(w, 27.5, 27.5, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      navProbe(c);
+      if (c.t < 0.5) return { input: {} };
+      if (c.t < 2.0) return { input: { moveX: -1 } };
+      if (c.t < 6.0) return { input: { moveZ: 1, moveX: -0.3 } };
+      return { input: {} };
+    },
+  }),
+  /** walk straight into the Spine's north wall and keep pushing: one bump, no scuff while pushing head-on */
+  'nav-bump': () => ({
+    dur: 4.5, layers: NAV_ONLY,
+    setup(w) { place(w, 29, 27.5, 0); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { navProbe(c); return { input: c.t > 0.5 && c.t < 3.5 ? { moveZ: 1 } : {} }; },
+  }),
+  /** the control: walking down the middle of the Spine touches nothing and passes no open doorway */
+  'nav-free': () => ({
+    dur: 5, layers: NAV_ONLY,
+    setup(w) { openDoor(w, 'd_spine_ante', false); openDoor(w, 'd_vault_spine', false); place(w, 27.5, 27.5, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) { navProbe(c); return { input: c.t > 0.5 && c.t < 4.0 ? { moveZ: 1 } : {} }; },
+  }),
+  'nav-door-open': () => passDoorScene(true),
+  'nav-door-closed': () => passDoorScene(false),
+  /** the player's own footstep echo: small tiled office, the Spine (corridor), the Machine Hall */
+  'echo-records': () => stepEchoScene(14.5, 17, 0),
+  'echo-spine': () => stepEchoScene(25, 27.5, -Math.PI / 2),
+  'echo-machine_hall': () => stepEchoScene(59, 24, -Math.PI / 2),
+
   ...Object.fromEntries(GUN_ROOMS.map(([r, x, z, y]) => [`gun-${r}`, () => gunScene(r, x, z, y)])),
   'gun-records-night': () => gunScene('records', 15, 15, 0, true),
 
@@ -326,7 +380,8 @@ async function render(name: string): Promise<RenderResult> {
   const scene = make();
   const frames = Math.round(scene.dur * FPS);
   const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(scene.dur * SR), sampleRate: SR });
-  const audio = createMuzzleAudio({ context: ctx, seed: 1234, layers: scene.layers, exposeDebug: false });
+  // existing scenes predate the navigation cues: they render without them unless a scene asks
+  const audio = createMuzzleAudio({ context: ctx, seed: 1234, layers: { nav: false, ...scene.layers }, exposeDebug: false });
   const world = createWorld({ seed: 7, brain: idleBrain, ...(scene.level ? { level: scene.level } : {}) });
   scene.setup(world);
   audio.setSettings({ masterVolume: 0.8, mouseSensitivity: 1, reducedFlash: false, fov: 75, ...(scene.settings ?? {}) } as never);

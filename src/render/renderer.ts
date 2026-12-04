@@ -15,10 +15,12 @@ import { fallbackCreature, fallbackViewmodel, loadCreatureFactory, loadViewmodel
 import { Fx, type SurfaceKind } from './fx';
 import { buildLevel, SELF_LIT_LAYER, type LevelView } from './levelgeo';
 import { lightUniforms } from './lightcommon';
-import { createMaterials, reflUniforms, type MatLib } from './materials';
+import { adaptStep, MEM_LIFE, memoryCurve } from './curves';
+import { EgressMarkers } from './markers';
+import { adaptUniforms, createMaterials, reflUniforms, type MatLib } from './materials';
 import { Post } from './post';
 import { eyeshine, lensDirt, softDisc } from './textures';
-import { readSettings, smoothstep, type Quality, type RenderSettings } from './util';
+import { doorAt, readAdaptScale, readSettings, smoothstep, type Quality, type RenderSettings } from './util';
 import { Water } from './water';
 
 // ------------------------------------------------------------------------------------------------
@@ -57,13 +59,8 @@ export function flashCurve(age: number, reduced: boolean): FlashSample {
 /** Peak time of the curve: the afterimage is captured on the first frame at/after it. */
 const peakAge = (reduced: boolean): number => (reduced ? 0.05 : 0);
 
-/** Afterimage decay (relative to the captured frame): fast drop, long faint tail (~3 s). */
-function memoryCurve(t: number, reduced: boolean): number {
-  if (t <= 0) return 1;
-  return reduced
-    ? 0.15 * Math.exp(-t / 0.15) + 0.45 * Math.exp(-t / 0.9) + 0.4 * Math.exp(-t / 2.2)
-    : 0.5 * Math.exp(-t / 0.06) + 0.32 * Math.exp(-t / 0.35) + 0.18 * Math.exp(-t / 1.4);
-}
+/** shader strength of the adaptation term (HDR, before exposure/tonemap) at full adaptation */
+const ADAPT_STRENGTH = 0.014;
 
 /** Never more than 3 luminance flashes per second from any effect (shots are capped at 2.5/s by the sim). */
 class FlashGovernor {
@@ -123,6 +120,7 @@ interface Stage {
   impact: THREE.PointLight;
   dark: THREE.PointLight;
   ledLights: THREE.PointLight[];
+  markers: EgressMarkers;
   hemi: THREE.HemisphereLight;
   reflRT: THREE.WebGLRenderTarget | null;
   creatures: CreatureHandle[];
@@ -158,6 +156,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   const memReprojParam = debug && params.has('memreproj') ? Number(params.get('memreproj')) : NaN;
 
   let settings: RenderSettings = readSettings(null);
+  let adaptScale = 1;
   let stage: Stage | null = null;
   let fullbright = false;
   let width = 1, height = 1;
@@ -174,7 +173,11 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   let memAge = 1e9;               // effect time since the last capture
   let memReduced = false;
   const memQuat = new THREE.Quaternion();
+  const memPos = new THREE.Vector3();
   const memTan = new THREE.Vector2(1, 1);
+  let adapt = { level: 0, dark: 0 };
+  const adaptParam = debug && params.has('adapt') ? Number(params.get('adapt')) : NaN;
+  const adaptGain = debug && params.has('adaptk') ? Number(params.get('adaptk')) || 1 : 1;
   let bobAmp = 0;
   let breathT = 0;
   // death sequence (wall time)
@@ -206,7 +209,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:50;font:11px/1.35 monospace;color:#7f8;background:rgba(0,0,0,.55);padding:4px 6px;pointer-events:none;white-space:pre';
     document.body.appendChild(overlay);
-    (window as unknown as { __muzzleRender: unknown }).__muzzleRender = { stats, flashStats, get quality() { return stage?.quality; }, get memAge() { return memAge; }, set freezeDeath(v: boolean) { deathFreeze = v; }, get fx() { return stage?.fx; }, get camera() { return camera; }, get death() { return { deathAt, dnow, deathFlashAt, deathFlashUsed, core: dbgCore, ember: dbgEmber }; }, get creatures() { return stage?.creatures.map((c) => { const b = new THREE.Box3().setFromObject(c.object); return { visible: c.object.visible, parent: !!c.object.parent, pos: c.object.position.toArray(), box: [b.min.toArray(), b.max.toArray()], factory: !!stage?.creatureFactory }; }); } };
+    (window as unknown as { __muzzleRender: unknown }).__muzzleRender = { stats, flashStats, get quality() { return stage?.quality; }, get memAge() { return memAge; }, get adapt() { return adapt.level; }, get markers() { return stage ? { total: stage.markers.defs.length, lit: stage.markers.litCount } : null; }, set freezeDeath(v: boolean) { deathFreeze = v; }, get fx() { return stage?.fx; }, get camera() { return camera; }, get death() { return { deathAt, dnow, deathFlashAt, deathFlashUsed, core: dbgCore, ember: dbgEmber }; }, get creatures() { return stage?.creatures.map((c) => { const b = new THREE.Box3().setFromObject(c.object); return { visible: c.object.visible, parent: !!c.object.parent, pos: c.object.position.toArray(), box: [b.min.toArray(), b.max.toArray()], factory: !!stage?.creatureFactory }; }); } };
   }
 
   function buildStage(q: Quality): Stage {
@@ -250,6 +253,11 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 0);
     scene.add(hemi);
     for (const l of [spot, fill, impact, dark, hemi, ...ledLights]) l.layers.enableAll();
+    // the faint near light only ever touches the gun in your hands (viewmodel layer): the world gets nothing
+    // from it, so the dark is dark; seeing the room without a flash is dark adaptation (materials.ts)
+    dark.layers.set(1);
+    const markers = new EgressMarkers(levelData, SELF_LIT_LAYER);
+    scene.add(markers.mesh);
     scene.add(camera);
     // viewmodel (fallback now, real one when it loads)
     const viewmodel = fallbackViewmodel();
@@ -260,7 +268,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // ~8-10 px core at 1280x720 regardless of distance (sizeAttenuation off), slightly wide
     shine.scale.set(0.05, 0.042, 1); shine.visible = false; shine.renderOrder = 6;
     scene.add(shine);
-    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
+    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, markers, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
     void loadCreatureFactory().then((f) => { if (f && stage === st) { st.creatureFactory = f; for (const c of st.creatures) { scene.remove(c.object); c.dispose(); } st.creatures = []; } });
     void loadViewmodelFactory().then((f) => {
       if (!f || stage !== st) return;
@@ -282,7 +290,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     camera.remove(st.viewmodel.object);
     st.viewmodel.dispose();
     for (const c of st.creatures) c.dispose();
-    st.level.dispose(); st.fx.dispose(); (st.shine.material as THREE.SpriteMaterial).map?.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
+    st.level.dispose(); st.markers.dispose(); st.fx.dispose(); (st.shine.material as THREE.SpriteMaterial).map?.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
     st.spot.shadow.map?.dispose();
   }
   function applySize(st: Stage): void {
@@ -307,7 +315,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   function resetEffects(): void {
     stage?.fx.reset();
     if (stage) stage.post.clearMemory(gl);
-    memAge = 1e9; capturedFor = -1; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false; deathHunter = null;
+    memAge = 1e9; capturedFor = -1; adapt = { level: 0, dark: 0 }; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false; deathHunter = null;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -469,6 +477,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const w = world.player.weapon;
     const newShot = w.shotsFired !== lastShotSeen;
     if (newShot) { lastShotSeen = w.shotsFired; gov.note(fxTime); }
+    // dark adaptation: every flash costs it (the death flash below too)
+    adapt = adaptStep(adapt, fxDt, newShot ? (reduced ? 'reduced' : 'normal') : 'none');
     for (; pendingSmoke > 0; pendingSmoke--) st.fx.muzzleSmoke(muzzle, camDir, reduced);
     const shotAge = w.lastShotTime >= 0 ? Math.max(0, simT - w.lastShotTime) : 1e9;
     // after death the sim is frozen (possibly mid-flash): the renderer owns the light from here on
@@ -476,7 +486,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // death: one last involuntary flash, if it would not exceed 3 flashes/s
     let deathFlash = false;
     if (deathAt >= 0 && !deathFlashUsed && dnow >= deathFlashAt) {
-      if (gov.allowed(fxTime)) { deathFlashUsed = true; deathFlashAt = dnow; gov.note(fxTime); deathFlash = true; st.fx.muzzleSmoke(muzzle, camDir, reduced); }
+      if (gov.allowed(fxTime)) { deathFlashUsed = true; deathFlashAt = dnow; gov.note(fxTime); deathFlash = true; st.fx.muzzleSmoke(muzzle, camDir, reduced); adapt = adaptStep(adapt, 0, reduced ? 'reduced' : 'normal'); }
       else if (dnow - deathFlashAt > 500) deathFlashUsed = true;
     }
     if (deathFlashUsed && deathFlashAt > 0) {
@@ -545,6 +555,15 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       L.color.copy(o.l.color);
       L.intensity = 0.05 * o.l.level;
     });
+    // ---- egress markers: flicker, and only in rooms being drawn
+    st.markers.update(fxTime, (id) => vis.has(id), camera.position, camera.fov, st.post.sceneRT.height);
+    // ---- dark adaptation (a material term on room surfaces; zero while anything is lit)
+    {
+      const a = Number.isFinite(adaptParam) ? Math.min(1, Math.max(0, adaptParam)) : adapt.level;
+      const k = a * a * (3 - 2 * a);
+      adaptUniforms.uAdapt.value = fullbright || lightOn || deathAt >= 0 ? 0 : ADAPT_STRENGTH * k * adaptScale * adaptGain;
+      adaptUniforms.uAdaptFrame.value = (adaptUniforms.uAdaptFrame.value + 1) % 97;
+    }
     st.dark.position.copy(camera.position);
     st.dark.intensity = fullbright ? 0 : 0.012 * settings.gamma * settings.gamma * sceneCut;
     st.hemi.intensity = fullbright ? 2.2 : 0;
@@ -655,32 +674,23 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const shotId = deathFlashUsed && deathFlashAt > 0 ? -2 : w.shotsFired;
     const ageNow = deathFlashUsed && deathFlashAt > 0 ? (dnow - deathFlashAt) / 1000 : shotAge;
     const wantCapture = !fullbright && lightOn && capturedFor !== shotId && ageNow >= peakAge(reduced) - 1e-4;
-    const reproj = Number.isFinite(memReprojParam) ? memReprojParam : 0.6;
-    const prevRot = new THREE.Matrix3();
-    const newTan = new THREE.Vector2(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect, Math.tan((camera.fov * Math.PI) / 360));
+    const reproj = Number.isFinite(memReprojParam) ? memReprojParam : 1;
     if (wantCapture) {
-      const q = memQuat.clone().invert().multiply(camera.quaternion);
-      q.slerp(new THREE.Quaternion(), 1 - reproj);
-      prevRot.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
-      // prevRot maps new-capture view dirs into the old capture's view space
-      const ratio = memAge < 1e8 ? memoryCurve(memAge + fxDt, memReduced) / memoryCurve(memAge, memReduced) : 0;
-      post.memory(gl, { capture: true, ratio, blur: 0, exposure, gain: reduced ? 1.0 : 0.6, hazeOn, bloomStr: reduced ? 0.03 : 0.08, prevRot, newTan, prevTan: memTan });
+      // a new flash replaces the memory; the old one is not blended in
+      post.capture(gl, { exposure, gain: reduced ? 1.0 : 0.6, hazeOn, bloomStr: reduced ? 0.03 : 0.08, near: camera.near, far: camera.far });
       capturedFor = shotId;
       memAge = 0; memReduced = reduced;
-      memQuat.copy(camera.quaternion); memTan.copy(newTan);
-    } else if (memAge < 4.5) {
-      const a0 = memAge, a1 = memAge + fxDt;
-      const ratio = memoryCurve(a1, memReduced) / memoryCurve(a0, memReduced);
-      if (fxDt > 0) post.memory(gl, { capture: false, ratio, blur: Math.min(2.5, fxDt * 14), exposure, gain: 1, hazeOn: false, bloomStr: 0, prevRot, newTan, prevTan: memTan });
-      memAge = a1;
-    } else if (memAge < 1e8) { post.clearMemory(gl); memAge = 1e9; }
+      memQuat.copy(camera.quaternion); memPos.copy(camera.position);
+      memTan.set(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect, Math.tan((camera.fov * Math.PI) / 360));
+    } else if (memAge < MEM_LIFE) memAge += fxDt;
+    else if (memAge < 1e8) memAge = 1e9;
 
     // ---- composite
     const memVisible = 1; // composited with max(): it only shows where it is brighter than the fading scene
     post.composite(gl, {
       exposure, bloomStr: reduced ? 0.03 : 0.08, dirtStr: reduced ? 0 : 0.6 * fs.core, ca: reduced ? 0.0 : 0.002 + 0.008 * fs.core, hazeOn,
-      sceneGain: sceneCut, memVisible: memAge < 4.5 ? memVisible : 0, memAge, memReproj: reproj, reduced,
-      curCam: camera, memQuat, memTan, grain: 0.032, gamma: settings.gamma, vignette: 0.5, tonemap: 1, fullbright,
+      sceneGain: sceneCut, memVisible: memAge < MEM_LIFE ? memVisible : 0, memAge, memReproj: reproj, reduced,
+      curCam: camera, memQuat, memPos, memTan, memGain: memAge < MEM_LIFE ? memoryCurve(memAge, memReduced) : 0, grain: 0.032, gamma: settings.gamma, vignette: 0.5, tonemap: 1, fullbright,
     });
 
     // ---- stats
@@ -689,7 +699,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     if (lightOn && fs.core > 0.5) { Object.assign(flashStats, { calls: gl.info.render.calls, triangles: gl.info.render.triangles, points: gl.info.render.points, lines: gl.info.render.lines, shadowPlusReflCalls: callsRefl, shadowPlusReflTris: trisRefl, mainCalls: callsMain, mainTris: trisMain, viewmodelCalls: callsVm, viewmodelTris: trisVm }); }
     if (overlay && now - overlayT > 250) {
       overlayT = now;
-      overlay.textContent = `${st.quality}  ${stats.frameMs.toFixed(1)} ms/frame  cpu ${stats.cpuMs.toFixed(1)} ms\ncalls ${stats.calls}  tris ${stats.triangles}${lightOn ? '  FLASH' : ''}\nlast flash frame: calls ${flashStats.calls}  tris ${flashStats.triangles}\nroom ${here?.id ?? '-'}  mem ${memAge < 4.5 ? memAge.toFixed(2) : '-'}`;
+      overlay.textContent = `${st.quality}  ${stats.frameMs.toFixed(1)} ms/frame  cpu ${stats.cpuMs.toFixed(1)} ms\ncalls ${stats.calls}  tris ${stats.triangles}${lightOn ? '  FLASH' : ''}\nlast flash frame: calls ${flashStats.calls}  tris ${flashStats.triangles}\nroom ${here?.id ?? '-'}  mem ${memAge < MEM_LIFE ? memAge.toFixed(2) : '-'}  adapt ${adapt.level.toFixed(2)}  egress ${st.markers.litCount}`;
     }
   }
 
@@ -716,7 +726,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       const next: string[] = [];
       for (const r of frontier) for (const e of adjacency.get(r) ?? []) {
         if (out.has(e.to)) continue;
-        const st = world.doors[e.index];
+        const st = doorAt(world.doors, e.index);
         const hasDoor = !!levelData.def.doorways[e.index]!.door;
         if (hasDoor && (!st || st.openAmount < 0.02)) continue;
         if (Math.hypot(e.at.x - cx, e.at.z - cz) > maxDist) continue;
@@ -764,7 +774,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     pm.elements[2] = clipPlane.x; pm.elements[6] = clipPlane.y; pm.elements[10] = clipPlane.z + 1.0 - 0.003; pm.elements[14] = clipPlane.w;
     reflCam.projectionMatrixInverse.copy(pm).invert();
     if (selfLitOnly) {
-      const lit = st.level.leds.some((l) => l.level > 0.02);
+      const lit = st.level.leds.some((l) => l.level > 0.02) || st.markers.litCount > 0;
       if (!lit) return false;
       for (const l of st.level.leds) l.halo.scale.y *= 3.5;
       reflCam.layers.set(SELF_LIT_LAYER);
@@ -800,6 +810,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     setSettings(s: Settings): void {
       const prev = settings;
       settings = readSettings(s);
+      adaptScale = readAdaptScale(s);
       camera.fov = settings.fov;
       camera.updateProjectionMatrix();
       if (!stage || stage.quality !== settings.quality) ensureStage();
