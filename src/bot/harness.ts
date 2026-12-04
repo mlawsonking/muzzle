@@ -75,6 +75,10 @@ export interface EpisodeResult {
   audibleShare: number;
   /** referee: first time the hunter came within 10 m of the player (-1 = never) */
   firstContact: number;
+  /** first time any hunter sound was audible to the player (-1 = never) */
+  firstHeard: number;
+  /** first time the hunter started a charge (-1 = never) */
+  firstCharge: number;
   /** on death: seconds from the start of the final audible stretch (gaps < 3 s) to the strike */
   lead: number;
   /** on death: a hunter shriek was audible to the player in the 10 s before the kill */
@@ -106,7 +110,7 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
   let modeBeforeAttack: string | null = null;
   const audible: number[] = [];
   const foundStates: string[] = [];
-  let firstContact = -1, lastShriek = -Infinity, silentNear = 0, nearSilentSince = -1, lastAud = -Infinity;
+  let firstContact = -1, firstHeard = -1, firstCharge = -1, lastShriek = -Infinity, silentNear = 0, nearSilentSince = -1, lastAud = -Infinity;
   while (world.phase === 'playing' && world.tick < maxTicks) {
     const input = bot.act(observe(world, events));
     events = step(world, makeInput(input));
@@ -116,11 +120,12 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
       if (e.type === 'lift' && e.phase === 'moving') liftCalled = true;
       else if (e.type === 'hunter-stagger') staggers++;
       else if (e.type === 'hunter-mode') {
-        if (e.to === 'charge') charges++;
+        if (e.to === 'charge') { charges++; if (firstCharge < 0) firstCharge = world.time; }
         if (e.to === 'attack') modeBeforeAttack = e.from;
       } else if (e.type === 'sound' && e.sound.source === 'hunter') {
         if (e.sound.kind !== 'hunter-strike' && propagate(world, e.sound, head).audible) {
           if (audible[audible.length - 1] !== world.time) audible.push(world.time);
+          if (firstHeard < 0) firstHeard = world.time;
           if (e.sound.kind === 'hunter-shriek') lastShriek = world.time;
           lastAud = world.time;
         }
@@ -170,7 +175,7 @@ export function runEpisode(bot: Bot, opts: EpisodeOptions): EpisodeResult {
     time: world.time, shots: world.stats.shots, hunterHits: world.stats.hunterHits, relays: world.stats.relays, liftCalled,
     staggers, charges, killMode, warning, lastHeardBeforeDeath: lastHeard, botState, silences, silences10,
     audibleShare: end > 0 ? Math.min(1, covered / end) : 0,
-    foundStates, firstContact, lead, shrieked: end - lastShriek < 10, silentNear,
+    foundStates, firstContact, firstHeard, firstCharge, lead, shrieked: end - lastShriek < 10, silentNear,
     memory: world.brains[0] ? world.brains[0].serialize() : null,
   };
 }

@@ -1,5 +1,5 @@
 /** World creation and the fixed 60 Hz step. */
-import { DOOR_SWING_TIME, DT, HUNTER_ACCEL, HUNTER_STRIDE, HUNTER_TURN_RATE, STRIKE_REACH, TICK_RATE, TOUCH_RANGE } from './constants';
+import { DOOR_SWING_TIME, DT, HUNTER_ACCEL, HUNTER_STRIDE, HUNTER_TURN_RATE, STRIKE_REACH, TICK_RATE, TOUCH_RANGE, TOUCH_RANGE_CROUCH } from './constants';
 import { updateGun } from './gun';
 import { createHunterState, defaultBrainFactory, type BrainFactory } from './hunter';
 import { buildLevel, roomAt, type Level } from './level/level';
@@ -69,7 +69,7 @@ function makeContext(world: World, h: HunterState, events: SimEvent[]): HunterCo
     touch: () => {
       if (!world.player.alive) return null;
       const d = dist(world.player.pos, h.pos);
-      return d <= TOUCH_RANGE ? d : null;
+      return d <= (world.player.crouching ? TOUCH_RANGE_CROUCH : TOUCH_RANGE) ? d : null;
     },
     findPath: (from, to) => level.nav(h.radius).findPath(from, to),
     lineOfSight: (a, b) => level.collision.lineOfSight(a, b),

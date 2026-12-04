@@ -17,8 +17,8 @@ import { roomAt } from '../level/level';
 import { dist, norm, wrapAngle, yawOf } from '../math';
 import type { HunterBrain, HunterContext, HunterCue, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, SoundKind, Vec2 } from '../types';
 import {
-  addSpot, ambushDoors, bump, classifyCadence, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, emptyMemory, learnCadence, parseMemory, predictNextRelay, RELAY_SEQ_CAP, ROOM_CAP, share,
-  STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
+  addSpot, ambushDoors, bump, classifyCadence, competence, FIRST_RELAY_CAP, decayForNewNight, DOOR_CAP, effectiveMemory, emptyMemory, learnCadence, learnWeight, nightScore, parseMemory,
+  predictNextRelay, RELAY_SEQ_CAP, ROOM_CAP, share, SKILL_CAP, STAGGER_FLOOR, staggerFor, toJson, type MemoryData,
 } from './memory';
 
 /** Declared speed caps (m/s). Tests assert the hunter never exceeds AUDITOR_MAX_SPEED. */
@@ -41,8 +41,58 @@ export const AMBUSH_HOLD = 15;
 export const AUDITOR_MAX_SPEED = 5.6;
 /** charge telegraph: shriek, then at least this long before it accelerates */
 export const CHARGE_WINDUP = 0.9;
-/** a gunshot heard in line of sight closer than this triggers a charge; further away it flanks */
+/** a gunshot heard in line of sight closer than this can trigger a charge; further away it flanks */
 export const CHARGE_GUNSHOT_RANGE = 15;
+/**
+ * ... but a LONE shot only charges this close; between this and CHARGE_GUNSHOT_RANGE it needs a repeated fix
+ * (another gunshot within CHARGE_REPEAT_WINDOW s, heard within CHARGE_GUNSHOT_RANGE + 5 m). A single shot that finds it 7-15 m away gets a lock-on (a click, then the stalk) instead.
+ */
+export const CHARGE_LONE_RANGE = 7;
+export const CHARGE_REPEAT_WINDOW = 10;
+/**
+ * Distance-scaled response: a gunshot heard over a longer path than this is "distant". It orients (stops, turns,
+ * clicks: ORIENT_TIME), then walks toward it at investigate pace (roam pace in the opening), stopping to listen every
+ * DISTANT_STOP_EVERY s, clicking faster as it closes (DISTANT_CLICK), and never at hunting pace on distant evidence.
+ */
+export const FAR_SHOT_PATH = 28;
+export const ORIENT_TIME = [1.6, 2.6] as const;
+export const DISTANT_STOP_EVERY = [8, 12] as const;
+export const DISTANT_STOP_TIME = [2, 3.5] as const;
+/** click interval while closing on distant evidence: from DISTANT_CLICK[1] s (belief >= 40 m away) to [0] s (close) */
+export const DISTANT_CLICK = [2, 7] as const;
+/** first contact: the first time it comes within this range of a belief built from distant evidence, it stops and listens */
+export const FIRST_CONTACT_RANGE = 16;
+export const FIRST_CONTACT_TIME = [3, 5] as const;
+/** ... at most once per this long */
+export const FIRST_CONTACT_EVERY = 45;
+/**
+ * The opening: for this long after a night starts (or until it hears a long sprint) it is waking
+ * in the far wing. It hears everything and turns to it, but it comes at roam pace on any distant evidence
+ * (gunshots, running, slams), never at hunting pace, never charges a gunshot from range, and once the player has
+ * fired it circles at OPENING_HOLD instead of closing in.
+ */
+export const OPENING_GRACE = 120;
+/** in the opening, after the player has fired, it stalks no closer than this to its belief (it circles, listening) */
+export const OPENING_HOLD = 8;
+/** ... while it has heard the player fire within this long (a gun it does not know yet makes it wary) */
+export const OPENING_WARY = 15;
+/** in the opening, running charges only once it has heard the player run this long without a break */
+export const OPENING_RUN = 2.5;
+/** the opening ends early when it hears the player sprint this long without a break */
+export const OPENING_WAKE_RUN = 5;
+/** a fully competent player's opening is this much shorter */
+export const OPENING_COMPETENCE_CUT = 0.5;
+/**
+ * Pass-by: walking somewhere with no belief near the player, it only notices a body it actually brushes
+ * (touch <= INCIDENTAL_TOUCH, bodies block at 0.75); then it stops dead for BRUSH_TIME (a click, the dish turns:
+ * cue 'brush') before deciding: still in touch -> the (quiet, 1.0 s) attack wind-up; else it searches right there.
+ * Hunting (charge, stalk, search, or a fresh belief within HUNTING_BELIEF_RANGE) any touch is an attack, as before.
+ */
+export const INCIDENTAL_TOUCH = 0.82;
+export const BRUSH_TIME = 0.8;
+export const HUNTING_BELIEF_RANGE = 5;
+/** walking (not hunting) it keeps this far from walls where it can (corridor centre): paths are re-centred */
+export const WALL_CLEARANCE = 1.35;
 export const ATTACK_WINDUP = 0.6;
 /** footstep dB offsets */
 export const STEP_DB = { stalk: -12, silent: -10, quiet: -6, charge: 10 } as const;
@@ -71,17 +121,25 @@ export const ATTACK_WINDUP_QUIET = 1.0;
 export const CHARGE_MOMENTUM = 0.4;
 
 interface Belief { pos: Vec2; r: number; t: number; strong: boolean }
-interface Evidence { kind: SoundKind; direct: boolean; dist: number; perceived: number; player: boolean; pos: Vec2; r: number; sourceId: string }
+interface Evidence { kind: SoundKind; direct: boolean; dist: number; perceived: number; player: boolean; pos: Vec2; r: number; sourceId: string; path: number }
 type Sub =
   | 'walk' | 'listen' | 'ambush' | 'leave' | 'intercept' // roam
   | 'direct' | 'sweep' | 'hum' | 'retreat' | 'regroup' | 'approach' // investigate
+  | 'orient' | 'distant' | 'contact' // investigate: distant evidence (orient, approach with listening stops, first-contact listen)
   | 'none';
 
 const agedR = (b: Belief, now: number): number => Math.min(30, b.r + BELIEF_GROWTH * Math.max(0, now - b.t));
 
 export class AuditorBrain implements HunterBrain {
   readonly name = 'auditor';
+  /** what it has learned (persisted): previous nights, decayed, plus tonight */
   private mem: MemoryData = emptyMemory();
+  /** what it acts on: previous nights scaled by the competence the player has shown (effectiveMemory), plus tonight */
+  private act: MemoryData = emptyMemory();
+  /** sim time of the last step (how long tonight has lasted) */
+  private lastTime = 0;
+  /** it heard the lift called / running tonight */
+  private liftHeard = false;
 
   private belief: Belief | null = null;
   private evidence: Evidence | null = null;
@@ -123,6 +181,19 @@ export class AuditorBrain implements HunterBrain {
   private lastSharp: { pos: Vec2; t: number } | null = null;
   /** investigate at hunting pace (loud evidence: gunshot, running, slam, the lift) */
   private hunt = false;
+  /** end of tonight's opening (OPENING_GRACE, shortened for a competent player) */
+  private openingEnd = OPENING_GRACE;
+  /** current run of running footsteps it heard (gaps < 1.2 s) */
+  private runSince = -1e9;
+  private runLast = -1e9;
+  /** last player gunshot it heard */
+  private lastPlayerShot = -1e9;
+  private prevPlayerShot = -1e9;
+  /** last gunshot heard within CHARGE_GUNSHOT_RANGE + 5 m (for the repeated-fix charge rule) */
+  private lastNearShot = -1e9;
+  /** distant approach: next listening stop, last first-contact listen */
+  private nextStopAt = 0;
+  private lastContact = -1e9;
 
   // roam rhythm
   private vocalPhase = true;
@@ -181,6 +252,8 @@ export class AuditorBrain implements HunterBrain {
   private stuck = 0;
 
   private posture: HunterPosture = 'upright';
+  /** brushed something it was not hunting: stopped dead until then */
+  private brushUntil = 0;
   private stepDb = 0;
 
   // ------------------------------------------------------------------ senses
@@ -190,12 +263,15 @@ export class AuditorBrain implements HunterBrain {
     if (ev.source === 'hunter') return;
     const now = ctx.time;
     const player = ev.source === 'player' || ev.kind === 'lift-call' || ev.kind === 'panel-denied';
-    if (ev.kind === 'gunshot') this.lastGunshot = now;
+    if (ev.kind === 'gunshot') { this.lastGunshot = now; if (ev.source === 'player') { this.prevPlayerShot = this.lastPlayerShot; this.lastPlayerShot = now; } }
+    if (ev.kind === 'lift-call' || ev.kind === 'lift-machinery') this.liftHeard = true;
     if (ev.kind === 'relay-clunk' && !this.relaysHeard.includes(ev.sourceId)) {
       // the order it hears the relays thrown in (it knows the station: the clunk names the relay)
       const prev = this.relaysHeard[this.relaysHeard.length - 1] ?? 'start';
-      if (!this.relayHeard) bump(this.mem.firstRelay, ev.sourceId, 1, FIRST_RELAY_CAP);
-      bump(this.mem.relaySeq, `${prev}>${ev.sourceId}`, 1, RELAY_SEQ_CAP);
+      for (const m of [this.mem, this.act]) {
+        if (!this.relayHeard) bump(m.firstRelay, ev.sourceId, 1, FIRST_RELAY_CAP);
+        bump(m.relaySeq, `${prev}>${ev.sourceId}`, 1, RELAY_SEQ_CAP);
+      }
       this.relaysHeard.push(ev.sourceId);
       this.relayHeard = true;
     }
@@ -204,7 +280,7 @@ export class AuditorBrain implements HunterBrain {
     // the dish turns toward anything it hears
     if (p.perceivedLoudness > 30 || player) { this.lookAt = ap; this.lookSince = now; this.lookUntil = now + 2.2; }
     const loc = this.localise(p, ctx);
-    const e: Evidence = { kind: ev.kind, direct: p.direct, dist: dist(h.pos, ap), perceived: p.perceivedLoudness, player, pos: loc.pos, r: loc.r, sourceId: ev.sourceId };
+    const e: Evidence = { kind: ev.kind, direct: p.direct, dist: dist(h.pos, ap), perceived: p.perceivedLoudness, player, pos: loc.pos, r: loc.r, sourceId: ev.sourceId, path: p.pathLength };
     if (player) {
       if (p.direct && loc.r < 1.5) {
         const ls = this.lastSharp;
@@ -278,7 +354,8 @@ export class AuditorBrain implements HunterBrain {
   private learnRoute(ctx: HunterContext, pos: Vec2, now: number): void {
     const room = roomAt(ctx.level, pos)?.id;
     if (!room) return;
-    if (now - (this.lastRoomBump[room] ?? -1e9) >= 3) { this.lastRoomBump[room] = now; bump(this.mem.rooms, room, 1, ROOM_CAP); }
+    const w = learnWeight(now);
+    if (now - (this.lastRoomBump[room] ?? -1e9) >= 3) { this.lastRoomBump[room] = now; if (w > 0) for (const m of [this.mem, this.act]) bump(m.rooms, room, w, ROOM_CAP); }
     if (this.lastHeardRoom && this.lastHeardRoom !== room && now - this.lastHeardRoomT < 25) {
       const from = this.lastHeardRoom;
       let best: string | null = null, bd = Infinity;
@@ -287,7 +364,7 @@ export class AuditorBrain implements HunterBrain {
         const dd = dist(d.at, pos);
         if (dd < bd) { bd = dd; best = d.id; }
       }
-      if (best) bump(this.mem.doors, best, 1, DOOR_CAP);
+      if (best && w > 0) for (const m of [this.mem, this.act]) bump(m.doors, best, w, DOOR_CAP);
     }
     this.lastHeardRoom = room; this.lastHeardRoomT = now;
   }
@@ -297,8 +374,10 @@ export class AuditorBrain implements HunterBrain {
     const now = ctx.time;
     // cadence: time since the previous gunshot it heard (this hit's own report arrives after this call)
     const cls = classifyCadence(now - this.lastGunshot);
-    const base = staggerFor(this.mem, cls);
-    learnCadence(this.mem, cls);
+    const base = staggerFor(this.act, cls);
+    const lw = learnWeight(now);
+    if (lw > 0) { learnCadence(this.mem, cls, lw); learnCadence(this.act, cls, lw); }
+    this.brushUntil = 0;
     const isolated = now - this.lastHit >= ISOLATION_WINDOW;
     if (isolated) this.committed = false; // a fresh engagement: the floor applies again
     const d = norm({ x: shot.dir.x, z: shot.dir.z });
@@ -342,6 +421,7 @@ export class AuditorBrain implements HunterBrain {
     const h = ctx.hunter;
     const now = ctx.time;
     if (!this.headInit) { this.head = h.facing; this.headInit = true; this.phaseUntil = now + 20; }
+    this.lastTime = now;
     if (h.mode === 'dormant') this.startRoam(ctx);
     this.posture = 'upright';
     this.stepDb = 0;
@@ -349,7 +429,17 @@ export class AuditorBrain implements HunterBrain {
     // touch: contact always means attack (never while staggered)
     // (disengaging after an isolated hit it shoulders past instead: it is getting out of the line of fire)
     const disengaging = h.mode === 'investigate' && this.sub === 'retreat';
-    if (h.mode !== 'staggered' && h.mode !== 'attack' && !disengaging && ctx.touch() !== null) this.startAttack(ctx, true, h.mode === 'charge');
+    let brushed = false;
+    if (this.brushUntil > 0) {
+      if (now < this.brushUntil) { this.stepBrush(ctx); return; }
+      this.endBrush(ctx);
+      brushed = true;
+    }
+    const touch = h.mode !== 'staggered' && h.mode !== 'attack' && !disengaging && !brushed ? ctx.touch() : null;
+    if (touch !== null) {
+      if (this.huntingNear(ctx)) this.startAttack(ctx, true, h.mode === 'charge');
+      else if (touch <= INCIDENTAL_TOUCH) { this.startBrush(ctx); return; }
+    }
 
     this.react(ctx);
     this.campGuard(ctx, dt);
@@ -374,6 +464,51 @@ export class AuditorBrain implements HunterBrain {
   }
 
   private cue(ctx: HunterContext, c: HunterCue): void { ctx.cue?.(c); }
+
+  /** it is after the player right here: charging, stalking, searching, or a fresh belief close by */
+  private huntingNear(ctx: HunterContext): boolean {
+    const h = ctx.hunter;
+    if (h.mode === 'charge' || h.mode === 'stalk' || h.mode === 'search' || this.committed) return true;
+    const b = this.belief;
+    return b !== null && ctx.time - b.t < 10 && dist(b.pos, h.pos) < HUNTING_BELIEF_RANGE;
+  }
+
+  private startBrush(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    this.brushUntil = ctx.time + BRUSH_TIME;
+    this.path = null;
+    ctx.vocalize('hunter-click');
+    this.cue(ctx, 'brush');
+    this.lookAt = { x: h.pos.x - Math.sin(h.facing), z: h.pos.z - Math.cos(h.facing) }; this.lookSince = ctx.time; this.lookUntil = ctx.time + BRUSH_TIME;
+    this.posture = 'listening';
+    h.posture = 'listening'; h.stepDb = 0;
+  }
+
+  private endBrush(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    const since = this.brushUntil - BRUSH_TIME;
+    this.brushUntil = 0;
+    if (ctx.touch() !== null) this.startAttack(ctx, true, false);
+    else if (this.belief && this.belief.t >= since) { /* it heard the player move during the beat: react() decides */ }
+    else {
+      this.belief = { pos: { ...h.pos }, r: 2.5, t: now, strong: true };
+      this.startSearch(ctx, false);
+    }
+  }
+
+  /** stopped dead after brushing something: then attack what is still there, or search right here */
+  private stepBrush(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    this.posture = 'listening';
+    this.stepDb = 0;
+    h.alert = Math.max(h.alert, 0.6);
+    h.targetPos = this.goal ? { ...this.goal } : null;
+    this.updateHead(ctx, ctx.dt);
+    h.posture = this.posture;
+    h.stepDb = this.stepDb;
+    h.staggerDir = null;
+  }
   private setMode(ctx: HunterContext, m: HunterState['mode'], sub: Sub = 'none'): void {
     ctx.hunter.mode = m; this.sub = sub; this.modeStart = ctx.time; this.path = null; this.stuck = 0; this.pauseUntil = 0;
   }
@@ -387,9 +522,20 @@ export class AuditorBrain implements HunterBrain {
     const now = ctx.time;
     if (h.mode === 'staggered' || h.mode === 'attack') return;
     if (e.player) {
-      const chargeable = (e.kind === 'gunshot' && e.direct && e.dist <= CHARGE_GUNSHOT_RANGE)
-        || (e.kind === 'footstep-run' && e.direct && e.dist <= 18)
-        || (e.kind === 'door-slam' && e.direct && e.dist <= 10)
+      // a gunshot charges when close, or when the fix is repeated (or it was already on the player); a lone one at 7-15 m locks on instead
+      const prevNearShot = this.lastNearShot;
+      if (e.kind === 'gunshot' && e.path <= CHARGE_GUNSHOT_RANGE + 5) this.lastNearShot = now;
+      const opening = now < this.openingEnd;
+      const shotFix = e.kind === 'gunshot' && e.direct && e.dist <= CHARGE_GUNSHOT_RANGE
+        && (e.dist <= CHARGE_LONE_RANGE || (!opening && now - prevNearShot < CHARGE_REPEAT_WINDOW));
+      // in the opening it does not charge a gunshot from range (only something right on top of it); a sustained run it does
+      if (e.kind === 'footstep-run') { if (now - this.runLast > 1.2) this.runSince = now; this.runLast = now; }
+      const sprinting = e.kind === 'footstep-run' && now - this.runSince >= OPENING_RUN;
+      // a long sprint wakes it: the opening is over
+      if (e.kind === 'footstep-run' && now - this.runSince >= OPENING_WAKE_RUN) this.openingEnd = Math.min(this.openingEnd, now);
+      const chargeable = (!opening && shotFix)
+        || (e.kind === 'footstep-run' && e.direct && e.dist <= 18 && (!opening || sprinting))
+        || (e.kind === 'door-slam' && e.direct && e.dist <= 10 && !opening)
         || (e.direct && e.dist <= 3.5 && e.perceived >= 35);
       if (h.mode === 'charge') return; // belief already updated; keeps charging at the fresh fix
       const loud = e.kind === 'gunshot' || e.kind === 'footstep-run' || e.kind === 'door-slam' || e.kind === 'lift-call';
@@ -403,11 +549,22 @@ export class AuditorBrain implements HunterBrain {
         if (this.holdSince < 0) this.holdSince = now;
         if (now - this.holdSince < AMBUSH_HOLD && dist(h.pos, this.belief!.pos) > AMBUSH_SPRING) return;
       }
+      // distant evidence (and, in the opening, any far loud sound): orient, then come at a walk with listening stops
+      // a lone shot (none other in CHARGE_REPEAT_WINDOW s) out of charge range is treated like a distant one: it orients and comes at a walk
+      const lone = e.kind === 'gunshot' && now - this.prevPlayerShot >= CHARGE_REPEAT_WINDOW && !(e.direct && e.dist <= 14);
+      const far = (e.path > FAR_SHOT_PATH && (e.kind === 'gunshot' || (opening && loud && e.kind !== 'lift-call'))) || lone;
+      if (far && !flanking && h.mode !== 'stalk') { this.startDistant(ctx); return; }
       // flanking: belief updated, keep going round; but while it lies in wait any sound springs it
       if (flanking && this.sub !== 'regroup' && !(loud && now - this.modeStart > 1.5)) return;
       const b = this.belief!;
       if (h.mode === 'stalk') return;
-      if (b.r <= 4 && dist(h.pos, b.pos) <= 14 && e.kind !== 'lift-call' && e.kind !== 'panel-denied') { this.startStalk(ctx); return; }
+      if (b.r <= 4 && dist(h.pos, b.pos) <= 14 && e.kind !== 'lift-call' && e.kind !== 'panel-denied') {
+        // a lone shot close by: it locks on audibly (a click toward the shooter), then stalks
+        if (e.kind === 'gunshot') { ctx.vocalize('hunter-click'); this.clickAt = now + 2; }
+        this.startStalk(ctx); return;
+      }
+      // in the opening it does not hunt: near evidence is investigated at a walk
+      if (opening && (loud || e.kind === 'gunshot')) { this.hunt = false; this.startInvestigate(ctx, 'direct'); return; }
       // a gunshot further off: it does not run down the line of fire; it goes round, quietly and fast
       if (e.kind === 'gunshot' && !flanking) { this.hunt = true; this.startFlankApproach(ctx); return; }
       if (loud) { this.hunt = true; this.startInvestigate(ctx, 'direct'); return; }
@@ -571,7 +728,7 @@ export class AuditorBrain implements HunterBrain {
     for (const r of rooms) {
       const c = { x: (r.rect.x0 + r.rect.x1) / 2, z: (r.rect.z0 + r.rect.z1) / 2 };
       // learned routes (from previous nights, plus a little of tonight) bias the patrol
-      let w = 1 + 4 * share(this.priorRooms, r.id) + share(this.mem.rooms, r.id);
+      let w = 1 + 4 * share(this.priorRooms, r.id) + share(this.act.rooms, r.id);
       // having just given up somewhere, it drifts away from there for a while (pacing: a breather)
       if (this.leaveFrom && now < this.leaveUntil && dist(c, this.leaveFrom) < 22) w *= 0.08;
       if (this.isolated(ctx, r.id)) w = 0;
@@ -593,7 +750,7 @@ export class AuditorBrain implements HunterBrain {
 
   /** A learned hiding/kill spot to patrol to (more likely the more often it found the player there). */
   private pickLearnedSpot(ctx: HunterContext): Vec2 | null {
-    const spots = [...this.priorFound, ...this.mem.found.filter((s) => s.n >= 1)];
+    const spots = [...this.priorFound, ...this.act.found.filter((s) => s.n >= 1)];
     if (!spots.length) return null;
     let total = 0;
     for (const s of spots) total += s.n;
@@ -667,9 +824,9 @@ export class AuditorBrain implements HunterBrain {
 
   /** Interception: sometimes wait beside a doorway it has learned the player favours. */
   private pickAmbush(ctx: HunterContext): Vec2 | null {
-    const ids = ambushDoors(this.mem).slice(0, 3);
+    const ids = ambushDoors(this.act).slice(0, 3);
     if (!ids.length) return null;
-    const strength = this.mem.doors[ids[0]!]!;
+    const strength = this.act.doors[ids[0]!]!;
     if (ctx.random() > Math.min(0.6, 0.12 * strength)) return null;
     const d = ctx.level.def.doorways.find((x) => x.id === ids[Math.floor(ctx.random() * ids.length)]);
     if (!d || d.door?.locked) return null;
@@ -697,11 +854,78 @@ export class AuditorBrain implements HunterBrain {
     this.goal = sub === 'sweep' ? this.points[0]! : b.pos;
   }
 
+  /** Distant evidence: orient (stop, turn, click), then approach at a walk with listening stops. */
+  private startDistant(ctx: HunterContext): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    this.hunt = false;
+    if (!this.belief) { this.startRoam(ctx); return; }
+    const already = h.mode === 'investigate' && (this.sub === 'orient' || this.sub === 'distant' || this.sub === 'contact');
+    if (already) { this.goal = this.belief.pos; return; } // it keeps coming; the new fix just steers it
+    this.setMode(ctx, 'investigate', 'orient');
+    this.subUntil = now + ORIENT_TIME[0] + ctx.random() * (ORIENT_TIME[1] - ORIENT_TIME[0]);
+    this.goal = this.belief.pos;
+    ctx.vocalize('hunter-click');
+    this.clickAt = now + DISTANT_CLICK[1];
+    this.cue(ctx, 'listening-stop');
+  }
+
+  /** while closing on distant evidence it clicks, faster the closer its belief */
+  private distantClick(ctx: HunterContext, d: number): void {
+    const now = ctx.time;
+    if (now < this.clickAt) return;
+    ctx.vocalize('hunter-click');
+    const f = Math.min(1, d / 40);
+    this.clickAt = now + DISTANT_CLICK[0] + f * (DISTANT_CLICK[1] - DISTANT_CLICK[0]) + ctx.random() * 0.8;
+  }
+
+  private stepDistant(ctx: HunterContext, b: Belief): void {
+    const h = ctx.hunter;
+    const now = ctx.time;
+    const d = dist(h.pos, b.pos);
+    this.goal = b.pos;
+    if (this.sub === 'orient' || this.sub === 'contact') {
+      this.posture = 'listening';
+      this.lookAt = b.pos; this.lookUntil = now + 0.5;
+      this.distantClick(ctx, d);
+      if (now < this.subUntil) return;
+      this.cue(ctx, 'listening-resume');
+      if (this.sub === 'contact') {
+        // it listened; now it closes in softly (stalk on a sharp, fresh fix, else it sweeps toward the belief)
+        if (agedR(b, now) < 4 && now - b.t < 6 && d < 14) this.startStalk(ctx);
+        else this.startInvestigate(ctx, 'direct');
+        return;
+      }
+      this.sub = 'distant';
+      this.nextStopAt = now + DISTANT_STOP_EVERY[0] + ctx.random() * (DISTANT_STOP_EVERY[1] - DISTANT_STOP_EVERY[0]);
+      return;
+    }
+    // distant: walking toward it, audibly; listening stops on the way
+    this.distantClick(ctx, d);
+    if (d < FIRST_CONTACT_RANGE && now - this.lastContact > FIRST_CONTACT_EVERY) {
+      this.lastContact = now;
+      this.sub = 'contact';
+      this.subUntil = now + FIRST_CONTACT_TIME[0] + ctx.random() * (FIRST_CONTACT_TIME[1] - FIRST_CONTACT_TIME[0]);
+      this.cue(ctx, 'listening-stop');
+      return;
+    }
+    if (now >= this.nextStopAt) {
+      this.sub = 'orient';
+      this.subUntil = now + DISTANT_STOP_TIME[0] + ctx.random() * (DISTANT_STOP_TIME[1] - DISTANT_STOP_TIME[0]);
+      this.cue(ctx, 'listening-stop');
+      return;
+    }
+    const speed = now < this.openingEnd ? AUDITOR_SPEED.roam : AUDITOR_SPEED.investigate;
+    if (d < 12) { this.posture = 'low'; this.stepDb = STEP_DB.quiet; }
+    if (this.goTo(ctx, b.pos, speed) !== 'moving') this.startSearch(ctx, false);
+  }
+
   private stepInvestigate(ctx: HunterContext): void {
     const now = ctx.time;
     const b = this.belief;
     if (this.sub === 'retreat' || this.sub === 'regroup' || this.sub === 'approach') { this.stepFlank(ctx); return; }
     if (!b) { this.startRoam(ctx); return; }
+    if (this.sub === 'orient' || this.sub === 'distant' || this.sub === 'contact') { this.stepDistant(ctx, b); return; }
     this.confidenceClick(ctx);
     if (!this.hunt) this.stepDb = this.sub === 'hum' ? STEP_DB.silent : STEP_DB.quiet;
     if (this.sub === 'hum') {
@@ -850,8 +1074,28 @@ export class AuditorBrain implements HunterBrain {
     this.goal = b.pos;
     if (dist(ctx.hunter.pos, b.pos) > 16) { this.hunt = false; this.startInvestigate(ctx, 'direct'); return; }
     const quiet = now - this.lastPlayerHeard;
+    // the opening: it circles at a distance, listening and clicking; it does not close in yet
+    if (now < this.openingEnd && now - this.lastPlayerShot < OPENING_WARY && dist(ctx.hunter.pos, b.pos) < OPENING_HOLD) {
+      this.posture = 'listening';
+      if (now >= this.clickAt) { ctx.vocalize('hunter-click'); this.clickAt = now + 7 + ctx.random() * 5; }
+      if (quiet > 14) { b.strong = true; this.startSearch(ctx, true); return; }
+      // the player comes toward it: it gives ground, softly, keeping its distance
+      const h = ctx.hunter;
+      const d = dist(h.pos, b.pos);
+      if (d < OPENING_HOLD - 2) {
+        const away = norm({ x: h.pos.x - b.pos.x, z: h.pos.z - b.pos.z });
+        const to = this.snap(ctx, { x: h.pos.x + away.x * 3, z: h.pos.z + away.z * 3 });
+        this.posture = 'low';
+        this.stepDb = STEP_DB.stalk;
+        this.goTo(ctx, to, AUDITOR_SPEED.sway);
+      }
+      return;
+    }
     if (quiet < 1.2) {
       if (this.frozenSince >= 0) { this.cue(ctx, 'stalk-creep'); this.frozenSince = -1; }
+      // creeping on someone it can hear: a click now and then, faster the closer it gets (you can know it is there)
+      const dd = dist(ctx.hunter.pos, b.pos);
+      if (now >= this.clickAt && dd < 12) { ctx.vocalize('hunter-click'); this.clickAt = now + 2.5 + (dd / 12) * 4 + ctx.random(); }
       if (this.goTo(ctx, b.pos, AUDITOR_SPEED.stalk) !== 'moving') { this.belief!.strong = true; this.startSearch(ctx, true); }
       return;
     }
@@ -907,7 +1151,8 @@ export class AuditorBrain implements HunterBrain {
     ctx.vocalize('hunter-breath');
     this.cue(ctx, 'found-player');
     // it infers the hiding place: where it touched someone next to a hiding spot, it remembers the spot itself
-    if (touched) addSpot(this.mem.found, this.hideSpotNear(ctx, h.pos, 2.5), 1);
+    const lw = learnWeight(ctx.time);
+    if (touched && lw > 0) { const spot = this.hideSpotNear(ctx, h.pos, 2.5); addSpot(this.mem.found, spot, lw); addSpot(this.act.found, spot, lw); }
   }
 
   private stepAttack(ctx: HunterContext): void {
@@ -956,12 +1201,16 @@ export class AuditorBrain implements HunterBrain {
     const b = this.belief;
     const center = b ? b.pos : h.pos;
     const r = b ? Math.min(agedR(b, now), 12) : 6;
-    if (lost && b) { this.cue(ctx, 'lost-player'); addSpot(this.mem.lost, this.hideSpotNear(ctx, center, 5), 1); }
+    if (lost && b) {
+      this.cue(ctx, 'lost-player');
+      const lw = learnWeight(now);
+      if (lw > 0) { const spot = this.hideSpotNear(ctx, center, 5); addSpot(this.mem.lost, spot, lw); addSpot(this.act.lost, spot, lw); }
+    }
     this.committed = false;
     this.setMode(ctx, 'search');
     const pts: Vec2[] = [];
     // learned places first: weighted by how often, discounted by distance from where it lost them
-    const learned = [...this.mem.found.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n * 1.5 })), ...this.mem.lost.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n }))]
+    const learned = [...this.act.found.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n * 1.5 })), ...this.act.lost.map((s) => ({ p: { x: s.x, z: s.z }, n: s.n }))]
       .filter((s) => dist(s.p, center) < 40 && s.n >= 0.6)
       .sort((a, b2) => b2.n / (1 + dist(b2.p, center) / 12) - a.n / (1 + dist(a.p, center) / 12));
     for (const s of learned) {
@@ -1134,6 +1383,7 @@ export class AuditorBrain implements HunterBrain {
       this.pathGoal = { ...g };
       this.repathAt = now + repathEvery;
       if (!this.path) return 'fail';
+      if (this.walkingCentred(ctx)) this.path = this.centrePath(ctx, h.pos, this.path);
     }
     while (this.path.length && dist(h.pos, this.path[0]!) < 0.4) this.path.shift();
     if (!this.path.length) return 'arrived';
@@ -1147,14 +1397,62 @@ export class AuditorBrain implements HunterBrain {
     return 'moving';
   }
 
+  /** walking somewhere, not closing on a belief of the player: it keeps to the middle of corridors and rooms */
+  private walkingCentred(ctx: HunterContext): boolean {
+    const h = ctx.hunter;
+    if (h.mode === 'roam') return true;
+    if (h.mode !== 'investigate') return false;
+    const b = this.belief;
+    return !b || dist(h.pos, b.pos) > 8 || this.sub === 'hum';
+  }
+
+  /**
+   * Re-centre a path: resample it every 0.5 m and pull each point to where it has WALL_CLEARANCE from walls
+   * (a nav grid of that radius) when that is within 1.2 m and the line from the previous point stays clear.
+   * Doorways narrower than that keep their points (it goes through them as before).
+   */
+  private centrePath(ctx: HunterContext, from: Vec2, path: Vec2[]): Vec2[] {
+    const wide = ctx.level.nav(WALL_CLEARANCE);
+    const nav = ctx.level.nav(ctx.hunter.radius);
+    const out: Vec2[] = [];
+    let prev = from;
+    let a = from;
+    for (let i = 0; i < path.length; i++) {
+      const b = path[i]!;
+      const L = dist(a, b);
+      const n = Math.max(1, Math.ceil(L / 0.5));
+      for (let k = 1; k <= n; k++) {
+        const p = { x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n };
+        let q = p;
+        if (k < n || i < path.length - 1) {
+          if (!wide.isWalkable(p)) {
+            const c = wide.snap(p, 1.2);
+            if (c >= 0) { const cc = wide.center(c); if (dist(cc, p) <= 1.2 && nav.clearLine(prev, cc)) q = cc; }
+          }
+        }
+        if (!nav.clearLine(prev, q)) q = p;
+        out.push(q);
+        prev = q;
+      }
+      a = b;
+    }
+    return out;
+  }
+
   // ------------------------------------------------------------------ memory
-  serialize(): JsonValue { return toJson(this.mem); }
+  /** the memory with tonight's competence evidence added (pure: tonight's score is not stored in `mem` itself) */
+  serialize(): JsonValue {
+    const score = nightScore(this.relaysHeard.length, this.liftHeard, this.lastTime);
+    return toJson({ ...this.mem, skill: Math.min(SKILL_CAP, this.mem.skill + score) });
+  }
   deserialize(data: JsonValue): void {
     const m = parseMemory(data);
     this.mem = m ? decayForNewNight(m) : emptyMemory();
-    this.prior = JSON.parse(JSON.stringify(this.mem)) as MemoryData;
-    this.priorRooms = { ...this.mem.rooms };
-    this.priorFound = this.mem.found.map((s) => ({ ...s }));
+    this.act = effectiveMemory(this.mem);
+    this.openingEnd = OPENING_GRACE * (1 - OPENING_COMPETENCE_CUT * competence(this.mem));
+    this.prior = JSON.parse(JSON.stringify(this.act)) as MemoryData;
+    this.priorRooms = { ...this.act.rooms };
+    this.priorFound = this.act.found.map((s) => ({ ...s }));
   }
   /** read-only view for tests / debug */
   get memory(): Readonly<MemoryData> { return this.mem; }

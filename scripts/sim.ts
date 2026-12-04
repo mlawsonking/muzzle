@@ -2,10 +2,12 @@
  * Headless batch runner.
  *   npm run sim -- --runs 100 --bot cautious [--seed 1] [--max 1500] [--brain auditor|stub] [--verbose]
  *   npm run sim -- --runs 50 --bot cautious --nights 10      (each seed plays 10 consecutive nights carrying memory)
- * Bots: cautious | runner | hider | hider:<spotId> | random | objective | objective-walk
+ *   npm run sim -- --runs 100 --bot novice --deaths 3        (each seed plays nights carrying memory until it has died
+ *                                                             3 times, then one measured night; plus a fresh-memory control)
+ * Bots: cautious | cautious-slow | runner | turret | hider | hider:<spotId> | novice | novice-quiet | random | objective | objective-walk
  */
 import { makeBot, runEpisode, runNights, type EpisodeResult } from '../src/bot';
-import { describeMemory, StubBrain } from '../src/sim';
+import { describeMemory, StubBrain, type JsonValue } from '../src/sim';
 
 function arg(name: string, def: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,6 +18,7 @@ const botName = arg('bot', 'cautious');
 const seed0 = Number(arg('seed', '1'));
 const maxSeconds = Number(arg('max', '1500'));
 const nights = Number(arg('nights', '1'));
+const deathsBefore = Number(arg('deaths', '0'));
 const brainName = arg('brain', 'auditor');
 const verbose = process.argv.includes('--verbose');
 
@@ -40,6 +43,9 @@ function report(label: string, results: EpisodeResult[]): void {
   const deaths = results.filter((r) => r.outcome === 'dead');
   console.log(`-- ${label}`);
   console.log(`win rate      ${pct(wins.length, n)}   deaths ${deaths.length}   timeouts ${n - wins.length - deaths.length}`);
+  const times = results.map((r) => r.time);
+  const fh = results.filter((r) => r.firstHeard >= 0).map((r) => r.firstHeard), fc = results.filter((r) => r.firstCharge >= 0).map((r) => r.firstCharge);
+  console.log(`survival      p10 ${fmt(quant(times, 0.1))}  median ${fmt(median(times))}  p90 ${fmt(quant(times, 0.9))}   first hunter sound heard: median ${median(fh).toFixed(1)}s   first charge: median ${median(fc).toFixed(1)}s p10 ${quant(fc, 0.1).toFixed(1)}s (${fc.length}/${n} runs)`);
   console.log(`time          all median ${fmt(median(results.map((r) => r.time)))}  p90 ${fmt(quant(results.map((r) => r.time), 0.9))}   wins median ${fmt(median(wins.map((r) => r.time)))}  p90 ${fmt(quant(wins.map((r) => r.time), 0.9))}`);
   if (deaths.length) {
     console.log(`killed from   ${count(deaths.map((r) => r.killMode))}`);
@@ -65,7 +71,29 @@ function report(label: string, results: EpisodeResult[]): void {
 
 const t0 = performance.now();
 const mk = (seed: number) => () => makeBot(botName, seed);
-if (nights <= 1) {
+if (deathsBefore > 0) {
+  // a struggling player: nights carrying memory until it has died `deathsBefore` times, then one measured night
+  const measured: EpisodeResult[] = [], control: EpisodeResult[] = [];
+  let totalNights = 0;
+  for (let i = 0; i < runs; i++) {
+    const seed = seed0 + i;
+    let memory: JsonValue | undefined, deaths = 0, n = 0;
+    while (deaths < deathsBefore && n < deathsBefore * 4) {
+      const s = seed + n * 1000;
+      const r = runEpisode(makeBot(botName, s), { seed: s, maxSeconds, ...(memory !== undefined ? { memory } : {}) });
+      memory = r.memory;
+      if (r.outcome === 'dead') deaths++;
+      n++;
+    }
+    totalNights += n;
+    const ms = seed + 50_000;
+    measured.push(runEpisode(makeBot(botName, ms), { seed: ms, maxSeconds, ...(memory !== undefined ? { memory } : {}) }));
+    control.push(runEpisode(makeBot(botName, ms), { seed: ms, maxSeconds }));
+  }
+  console.log(`bot=${botName} runs=${runs}: measured night after ${deathsBefore} deaths carrying memory (avg ${(totalNights / runs).toFixed(1)} nights before it) (${((performance.now() - t0) / 1000).toFixed(1)}s wall)`);
+  report(`after ${deathsBefore} deaths (memory carried)`, measured);
+  report('same seeds, fresh memory (control)', control);
+} else if (nights <= 1) {
   const results: EpisodeResult[] = [];
   for (let i = 0; i < runs; i++) {
     const seed = seed0 + i;

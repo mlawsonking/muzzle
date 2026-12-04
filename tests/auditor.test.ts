@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CautiousBot, HiderBot, RandomWalkBot, RunnerBot, runEpisode, TurretBot } from '../src/bot';
 import {
-  AuditorBrain, CAMP_RADIUS, CHAIN_STAGGER_MIN, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
+  AuditorBrain, CAMP_RADIUS, OPENING_GRACE, CHAIN_STAGGER_MIN, CHARGE_WINDUP, createWorld, describeMemory, DT, makeInput, parseMemory, STAGGER_FLOOR, STAGGER_FRESH, step,
   teleportHunter, teleportPlayer, type HunterContext, type JsonValue, type ShotInfo, type SimEvent, type World,
 } from '../src/sim';
 import { throwRelay } from '../src/sim/world-actions';
@@ -43,11 +43,22 @@ describe('Auditor fairness invariants over seeded bot episodes', () => {
 }, 120_000);
 
 describe('Auditor behaviour', () => {
-  it('a gunshot in the open gets a telegraphed charge (shriek, >= 0.8 s wind-up), then the kill', () => {
+  // DELIBERATE DESIGN CHANGE (tune/first-night): a LONE shot 7-15 m away no longer charges (it locks on and stalks), and
+  // nothing charges a gunshot from range during the opening (OPENING_GRACE). The charge telegraph invariant itself
+  // (shriek on the first tick, >= 0.8 s wind-up, 0.6 s strike wind-up) is unchanged: it is checked here on a
+  // repeated fix after the opening.
+  it('a repeated gunshot in the open gets a telegraphed charge (shriek, >= 0.8 s wind-up), then the kill', () => {
     const world = createWorld({ seed: 5, brain: new AuditorBrain() });
+    teleportPlayer(world, 4.5, 15); // silent, out of the way, until the opening is over
+    run(world, 60 * (OPENING_GRACE + 1));
     teleportPlayer(world, 30, 27.5, Math.PI);
     teleportHunter(world, 42, 27.5);
     const all = run(world, 1, makeInput({ fire: true }));
+    all.push(...run(world, 40));
+    // one shot at 12 m: it locks on (a click) and stalks; no charge
+    expect(all.some((e) => e.type === 'hunter-mode' && e.to === 'charge')).toBe(false);
+    expect(all.some((e) => e.type === 'sound' && e.sound.kind === 'hunter-click')).toBe(true);
+    all.push(...run(world, 1, makeInput({ fire: true })));
     all.push(...run(world, 60 * 20));
     expect(world.phase).toBe('dead');
     const charge = all.find((e) => e.type === 'hunter-mode' && e.to === 'charge')!;
@@ -259,7 +270,9 @@ describe('Auditor memory', () => {
 
   it('a learned hiding place is searched first', () => {
     const brain = new AuditorBrain();
-    brain.deserialize({ v: 1, brain: 'auditor', nights: 3, rooms: {}, doors: {}, lost: [], found: [{ x: 12.1, z: 35, n: 4 }], cadence: { rapid: 0, measured: 0, single: 0 } });
+    // DELIBERATE DESIGN CHANGE (tune/first-night): learned places act in proportion to the competence the player has
+    // shown (`skill`); this is a competent player's memory. The struggling-player case is tested below.
+    brain.deserialize({ v: 1, brain: 'auditor', nights: 3, rooms: {}, doors: {}, lost: [], found: [{ x: 12.1, z: 35, n: 4 }], cadence: { rapid: 0, measured: 0, single: 0 }, skill: 10 });
     const world = createWorld({ seed: 2, brain });
     teleportPlayer(world, 15, 33.5, Math.PI); // locker room, facing south
     teleportHunter(world, 30, 27.5);

@@ -2,6 +2,7 @@
 import { NEUTRAL_INPUT, Rng, vmath, type Input, type Vec2 } from '../sim';
 import type { Bot, BotObservation } from './types';
 import { CautiousBot, HiderBot } from './cautious';
+import { NoviceBot } from './novice';
 import { aimAndFire, EarAim, HunterEar, neutral, objectiveGoal, relayTour, Walker } from './common';
 
 const { dist, wrapAngle, yawOf, forwardOf } = vmath;
@@ -270,7 +271,7 @@ export class TurretBot implements Bot {
   }
 }
 
-export const BOT_NAMES = ['cautious', 'cautious-varied', 'cautious-slow', 'runner', 'hider', 'hider-rotate', 'turret', 'random', 'objective', 'objective-walk'] as const;
+export const BOT_NAMES = ['cautious', 'cautious-varied', 'cautious-slow', 'runner', 'hider', 'hider-rotate', 'turret', 'random', 'objective', 'objective-walk', 'novice', 'novice-quiet'] as const;
 
 export function makeBot(name: string, seed: number): Bot {
   if (name === 'random') return new RandomWalkBot(seed);
@@ -280,6 +281,8 @@ export function makeBot(name: string, seed: number): Bot {
   if (name === 'cautious-varied') return new CautiousBot(seed, { varied: true });
   if (name === 'cautious-slow') return new CautiousBot(seed, { slow: true });
   if (name === 'runner') return new RunnerBot(seed);
+  if (name === 'novice') return new NoviceBot(seed);
+  if (name === 'novice-quiet') return new NoviceBot(seed, { quiet: true });
   if (name === 'hider') return new HiderBot(seed);
   if (name === 'turret') return new TurretBot(seed);
   if (name === 'hider-rotate') return new HiderBot(seed, { rotate: true });

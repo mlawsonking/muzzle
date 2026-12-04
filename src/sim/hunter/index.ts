@@ -27,5 +27,6 @@ export function createHunterState(id: string, spawn: SpawnDef, roomId: string | 
 }
 
 export { StubBrain, AuditorBrain };
-export { AUDITOR_SPEED, AUDITOR_MAX_SPEED, CHARGE_WINDUP, CHARGE_GUNSHOT_RANGE, ISOLATION_WINDOW, CHAIN_STAGGER_MIN, COMMIT_HITS, ATTACK_WINDUP_QUIET, ATTACK_WINDUP, CAMP_RADIUS, CAMP_LIMIT, STEP_DB } from './auditor';
-export { describeMemory, parseMemory, MEMORY_VERSION, STAGGER_FLOOR, STAGGER_FRESH, classifyCadence, type MemoryData, type CadenceClass } from './memory';
+export { AUDITOR_SPEED, AUDITOR_MAX_SPEED, CHARGE_WINDUP, CHARGE_GUNSHOT_RANGE, ISOLATION_WINDOW, CHAIN_STAGGER_MIN, COMMIT_HITS, ATTACK_WINDUP_QUIET, ATTACK_WINDUP, CAMP_RADIUS, CAMP_LIMIT, STEP_DB,
+  OPENING_GRACE, CHARGE_LONE_RANGE, FAR_SHOT_PATH, INCIDENTAL_TOUCH, BRUSH_TIME } from './auditor';
+export { describeMemory, parseMemory, MEMORY_VERSION, STAGGER_FLOOR, STAGGER_FRESH, classifyCadence, competence, effectiveMemory, learnWeight, nightScore, type MemoryData, type CadenceClass } from './memory';

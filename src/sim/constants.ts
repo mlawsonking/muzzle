@@ -44,6 +44,8 @@ export const HUNTER_ACCEL = 10;
 export const HUNTER_STRIDE = 1.3;
 /** touch sense: brains learn the player's distance when closer than this */
 export const TOUCH_RANGE = 0.9;
+/** a crouched player is low and small: the hunter's legs brush it only closer than this (bodies block at 0.75) */
+export const TOUCH_RANGE_CROUCH = 0.8;
 /** ctx.strike() kills only if the player is within this distance (centre to centre) */
 export const STRIKE_REACH = 1.1;
 /** hunter turn rate rad/s */

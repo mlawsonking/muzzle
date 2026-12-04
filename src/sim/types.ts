@@ -365,7 +365,9 @@ export type HunterCue =
   /** hit for the 3rd time in a chain: it roars (shriek) and commits; further hits only make it flinch */
   | 'commit'
   /** a hit it shrugged off while committed (no stagger) */
-  | 'flinch';
+  | 'flinch'
+  /** it brushed against something it was not hunting: it stops dead and turns its dish (a beat before any wind-up) */
+  | 'brush';
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
 

@@ -45,6 +45,13 @@ export interface MemoryData {
    * Learned only from relay clunks it heard (additive field; absent in older blobs).
    */
   relaySeq: Record<string, number>;
+  /**
+   * How competent the player has shown itself, from what it heard: relays thrown, the lift called, how long the
+   * nights lasted (`nightScore`, added at the end of each night, decayed like everything else). Learned habits act
+   * in proportion to `competence()`: a struggling player is not hunted with what it learned (additive field; an
+   * older blob without it is estimated from the relays it heard thrown).
+   */
+  skill: number;
 }
 
 // ---- caps and rates
@@ -65,8 +72,33 @@ export const STAGGER_EXPOSURE_CAP = (STAGGER_FRESH - STAGGER_FLOOR) / STAGGER_LE
 /** exposure recovered by the other classes on each hit */
 export const CADENCE_RECOVERY = 0.25;
 
+// ---- competence: learning must not pile onto a struggling player
+export const SKILL_CAP = 10;
+/** competence() is 0 at or below SKILL_ZERO and 1 at SKILL_FULL (a player who throws every relay most nights) */
+export const SKILL_ZERO = 1;
+export const SKILL_FULL = 6;
+/** learned routes (interception) only once competence reaches this */
+export const INTERCEPT_COMPETENCE = 0.5;
+/** what a night adds to skill: each relay heard thrown 1, the lift called 2, up to 1 for a night that lasted 5 minutes */
+export function nightScore(relays: number, liftCalled: boolean, seconds: number): number {
+  return relays + (liftCalled ? 2 : 0) + Math.min(1, Math.max(0, seconds) / 300);
+}
+export function competence(m: MemoryData): number {
+  return Math.min(1, Math.max(0, (m.skill - SKILL_ZERO) / (SKILL_FULL - SKILL_ZERO)));
+}
+/**
+ * Tonight's lessons about places (rooms, doorways, where it lost / found the player) and cadence count only once
+ * the night has lasted LEARN_START s, fully from LEARN_FULL s: a death in the first minute teaches it nothing
+ * about where the player starts.
+ */
+export const LEARN_START = 60;
+export const LEARN_FULL = 150;
+export function learnWeight(t: number): number {
+  return Math.min(1, Math.max(0, (t - LEARN_START) / (LEARN_FULL - LEARN_START)));
+}
+
 export function emptyMemory(): MemoryData {
-  return { v: MEMORY_VERSION, brain: 'auditor', nights: 0, rooms: {}, doors: {}, lost: [], found: [], cadence: { rapid: 0, measured: 0, single: 0 }, firstRelay: {}, relaySeq: {} };
+  return { v: MEMORY_VERSION, brain: 'auditor', nights: 0, rooms: {}, doors: {}, lost: [], found: [], cadence: { rapid: 0, measured: 0, single: 0 }, firstRelay: {}, relaySeq: {}, skill: 0 };
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -106,6 +138,15 @@ export function parseMemory(json: unknown): MemoryData | null {
     m.firstRelay = parseCounts(json.firstRelay, FIRST_RELAY_CAP);
     m.relaySeq = parseCounts(json.relaySeq, RELAY_SEQ_CAP);
     if (isObj(json.cadence)) for (const c of CADENCE_CLASSES) m.cadence[c] = finite(json.cadence[c], 0, STAGGER_EXPOSURE_CAP) ?? 0;
+    // older blobs have no skill: estimate it from the relays it heard thrown (a relay habit means a player who gets around)
+    const sk = finite(json.skill, 0, SKILL_CAP);
+    if (sk !== null) m.skill = sk;
+    else {
+      let seq = 0;
+      for (const k of Object.keys(m.relaySeq)) seq += m.relaySeq[k]!;
+      if (!seq) for (const k of Object.keys(m.firstRelay)) seq += m.firstRelay[k]!;
+      m.skill = Math.min(SKILL_CAP, seq);
+    }
     return m;
   } catch {
     return null;
@@ -127,7 +168,7 @@ export function decayForNewNight(m: MemoryData): MemoryData {
     v: MEMORY_VERSION, brain: 'auditor', nights: m.nights + 1,
     rooms: counts(m.rooms), doors: counts(m.doors), lost: spots(m.lost), found: spots(m.found),
     cadence: { rapid: r3(m.cadence.rapid * d), measured: r3(m.cadence.measured * d), single: r3(m.cadence.single * d) },
-    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq),
+    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq), skill: r3(m.skill * d),
   };
 }
 
@@ -142,7 +183,7 @@ export function toJson(m: MemoryData): JsonValue {
     v: MEMORY_VERSION, brain: 'auditor', nights: m.nights,
     rooms: counts(m.rooms), doors: counts(m.doors), lost: spots(m.lost), found: spots(m.found),
     cadence: { rapid: r3(m.cadence.rapid), measured: r3(m.cadence.measured), single: r3(m.cadence.single) },
-    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq),
+    firstRelay: counts(m.firstRelay), relaySeq: counts(m.relaySeq), skill: r3(m.skill),
   };
 }
 
@@ -166,11 +207,32 @@ export function staggerFor(m: MemoryData, c: CadenceClass): number {
   return Math.max(STAGGER_FLOOR, STAGGER_FRESH - STAGGER_LEARN_RATE * m.cadence[c]);
 }
 /** A hit with cadence `c` landed: that class is learned, the others recover a little. */
-export function learnCadence(m: MemoryData, c: CadenceClass): void {
+export function learnCadence(m: MemoryData, c: CadenceClass, amount = 1): void {
   for (const k of CADENCE_CLASSES) {
-    if (k === c) m.cadence[k] = Math.min(STAGGER_EXPOSURE_CAP, m.cadence[k] + 1);
-    else m.cadence[k] = Math.max(0, m.cadence[k] - CADENCE_RECOVERY);
+    if (k === c) m.cadence[k] = Math.min(STAGGER_EXPOSURE_CAP, m.cadence[k] + amount);
+    else m.cadence[k] = Math.max(0, m.cadence[k] - CADENCE_RECOVERY * amount);
   }
+}
+/**
+ * What the Auditor acts on for a player of this memory's competence: every learned count, spot and cadence
+ * exposure scaled by competence(); learned relay routes only from INTERCEPT_COMPETENCE. The stored memory keeps
+ * everything (a player who gets better meets all of it); a struggling player meets little of it.
+ */
+export function effectiveMemory(m: MemoryData): MemoryData {
+  const k = competence(m);
+  const counts = (c: Record<string, number>): Record<string, number> => {
+    const o: Record<string, number> = {};
+    for (const key of Object.keys(c)) { const v = c[key]! * k; if (v > 0) o[key] = v; }
+    return o;
+  };
+  const spots = (sp: Spot[]): Spot[] => sp.map((p) => ({ ...p, n: p.n * k })).filter((p) => p.n > 0);
+  const routes = k >= INTERCEPT_COMPETENCE;
+  return {
+    v: m.v, brain: 'auditor', nights: m.nights, skill: m.skill,
+    rooms: counts(m.rooms), doors: counts(m.doors), lost: spots(m.lost), found: spots(m.found),
+    cadence: { rapid: m.cadence.rapid * k, measured: m.cadence.measured * k, single: m.cadence.single * k },
+    firstRelay: routes ? { ...m.firstRelay } : {}, relaySeq: routes ? { ...m.relaySeq } : {},
+  };
 }
 
 /** thresholds the Auditor acts on (describeMemory reports exactly these) */
@@ -242,8 +304,8 @@ export function describeMemory(json: unknown, level: LevelDef = LEVEL_M1): strin
   };
   if (!raw) return ['It remembers nothing of you.', 'It hunts by sound alone.', 'Every shot tells it where you are.'];
   const head = raw.nights === 0 ? 'This is its first night with you.' : `It has hunted you for ${raw.nights} night${raw.nights === 1 ? '' : 's'}.`;
-  // what the next night acts on
-  const m = decayForNewNight(raw);
+  // what the next night acts on (scaled by the competence the player has shown)
+  const m = effectiveMemory(decayForNewNight(raw));
   const lines: string[] = [];
   const relayRoom = (id: string): string | null => level.relays.find((x) => x.id === id)?.roomId ?? null;
   // learned route: where it goes ahead of the player (interception)
