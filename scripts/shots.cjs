@@ -96,7 +96,8 @@ const LOCATIONS = [
       for (const reduced of [false, true]) {
         await page.evaluate((r) => { const g = window.__muzzle.game; g.applySettings({ ...g.settings, reducedFlash: r }); }, reduced);
         await place(page, LOCATIONS[0]);
-        await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(280); });
+        // the afterimage now lasts ~11 s: clear it with rendered sim time (the renderer sees at most 3 s per frame)
+        for (let i = 0; i < 7; i++) { await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(120); }); await frames(page, 1); }
         await shot(page, 'seq-tmp.png');
         const seq = [(await lum(page, 'seq-tmp.png')).mean.toFixed(1)];
         await page.evaluate(() => { const m = window.__muzzle; m.pulse('fire'); m.step(1); });
@@ -106,6 +107,9 @@ const LOCATIONS = [
           await page.evaluate(() => window.__muzzle.step(1));
         }
         console.log(`${reduced ? 'reduced' : 'normal '} mean luma per tick (pre, +0..+39): ${seq.join(' ')}`);
+        // a "luminance flash" = a rise of > 10 % of the frame's mean luma (and > 2 levels) from one tick to the next
+        const rises = seq.map(Number).filter((v, i, a) => i > 0 && v - a[i - 1] > Math.max(2, 0.1 * a[i - 1])).length;
+        console.log(`  luminance rises after the pre frame: ${rises} (the shot itself is the only one allowed)`);
       }
       fs.unlinkSync(path.join(OUT, prefix + 'seq-tmp.png'));
       await page.close();

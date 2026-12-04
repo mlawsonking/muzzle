@@ -264,7 +264,7 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
       report.nav.stepEcho = E;
       console.log('   step echo', JSON.stringify(E));
       check(E.records.lateToDirectDb < E.spine.lateToDirectDb && E.spine.lateToDirectDb < E.machine_hall.lateToDirectDb, 'own footstep echo (late/direct energy) grows: small office < corridor < hall', E);
-      check(E.machine_hall.lateToDirectDb - E.spine.lateToDirectDb > 3 && E.spine.lateToDirectDb - E.records.lateToDirectDb > 3, 'own footstep echo: > 3 dB apart between office, corridor and hall', E);
+      check(E.machine_hall.lateToDirectDb - E.spine.lateToDirectDb > 4.5 && E.spine.lateToDirectDb - E.records.lateToDirectDb > 4.5, 'own footstep echo: > 4.5 dB apart between office, corridor and hall', E);
       check(E.records.tail30 < E.spine.tail30 && E.spine.tail30 < E.machine_hall.tail30, 'own footstep echo: tail (-30 dB) longer in bigger rooms', E);
     }
   }

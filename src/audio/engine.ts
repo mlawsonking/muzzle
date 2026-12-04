@@ -738,7 +738,10 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       const g = outputGain(pr.perceivedLoudness, range);
       log(ev, pr, linToDb(g), 0);
       const side = rand.next() < 0.5 ? -1 : 1;
-      playHead(bodyBus, b.pick(b.has(name) ? name : 'generic'), g, now, { pan: side * 0.08, rate: rand.range(0.96, 1.04), sendRoom: listenerRoom, sendGain: outputGain(reverbSendDb(ev, pr), range) });
+      // your own steps carry the size of the room: their echo rises with the room's volume (navigation by ear)
+      const lr = listenerRoom ? rooms.get(listenerRoom) : undefined;
+      const echoDb = lr ? 6 * clamp(Math.log10(Math.max(1, lr.ac.volume) / 60) / 1.6, 0, 1) : 0;
+      playHead(bodyBus, b.pick(b.has(name) ? name : 'generic'), g, now, { pan: side * 0.08, rate: rand.range(0.96, 1.04), sendRoom: listenerRoom, sendGain: outputGain(reverbSendDb(ev, pr), range) * dbToLin(echoDb) });
       // clothing moves with the body
       playHead(bodyBus, b.pick('rustle'), g * dbToLin((TRIM_DB['rustle'] ?? -14) + (mode === 'crouch' ? 6 : 0)), now, { pan: rand.range(-0.3, 0.3), at: now + rand.range(0.0, 0.08), rate: rand.range(0.9, 1.1) });
       return;

@@ -244,6 +244,8 @@ void main() {
       float edge = max(0.0, l - lb * 0.85);
       vec3 phos = vec3(0.58, 1.0, 0.74) * (l * mix(0.95, 0.6, vague) + edge * (1.0 + 1.6 * shift));
       vec3 mcol = mix(m, phos, shift);
+      // the shift re-weights (flat areas fade, edges hold); it never makes a remembered pixel brighter
+      mcol *= min(1.0, l / max(luma(mcol), 1e-5));
       // never saturated red: pull reds toward amber in reduced-flash mode
       if (uReduced > 0.5) mcol = mix(mcol, vec3(luma(mcol)) * vec3(1.0, 0.92, 0.78), 0.5);
       // a dark shape against a lit surface stays a hole: darken where the pixel is darker than its surround
