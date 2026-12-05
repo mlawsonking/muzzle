@@ -5,9 +5,12 @@
  * they cannot outline a wall or a prop, and they are drawn depth-tested so walls and closed doors hide them.
  *
  * Rules (from level data, deterministic): green; amber on any doorway into a relay room; white on the lift door.
- * About a fifth are dead (never the lift's) and four flicker slowly (a soft dip every 2.6-4.4 s: well under 1 Hz,
- * no hard edges, so no strobing). One instanced draw call for all of them; a minimum on-screen size keeps a
- * marker readable as a point at 25 m.
+ * About a fifth are dead (never the lift's, never a relay room's) and four flicker slowly (a soft dip every
+ * 2.6-4.4 s: well under 1 Hz, no hard edges, so no strobing). One instanced draw call for all of them; a minimum
+ * on-screen size keeps a marker readable as a point at 25 m.
+ * Relay-room doorways are the ones a player is looking for: their pip is a DOUBLE bar, larger, and breathes
+ * slowly (RELAY_PULSE_PERIOD 2.4 s, a sine between 55 % and 100 %: 0.42 Hz, no edges). Once that room's relay is
+ * thrown it turns a steady pale green-white ("done") and stops breathing.
  */
 import * as THREE from 'three';
 import type { Level } from '../sim';
@@ -26,7 +29,14 @@ export interface MarkerDef {
   color: MarkerColor;
   dead: boolean;
   flicker: { period: number; phase: number } | null;
+  /** the relay room this doorway leads into (or out of), else null: drawn as a larger double bar */
+  relayRoom: string | null;
 }
+
+/** slow breathing of relay-room markers (s): 0.42 Hz, far below anything that reads as a flash */
+export const RELAY_PULSE_PERIOD = 2.4;
+/** brightness 0.55..1 of an unthrown relay room's marker: a sine, never a step */
+export function relayPulse(t: number): number { return 0.775 + 0.225 * Math.cos((2 * Math.PI * t) / RELAY_PULSE_PERIOD); }
 
 /** Marker placement and state rules from level data (pure: tested in tests/markers.test.ts). */
 export function markerDefs(level: Level): MarkerDef[] {
@@ -37,6 +47,7 @@ export function markerDefs(level: Level): MarkerDef[] {
     const d = def.doorways[f.index]!;
     const mx = (f.a.x + f.b.x) / 2, mz = (f.a.z + f.b.z) / 2;
     const color: MarkerColor = d.id === def.lift.doorwayId ? 'white' : relayRooms.has(d.a) || relayRooms.has(d.b) ? 'amber' : 'green';
+    const relayRoom = color === 'amber' ? (relayRooms.has(d.a) ? d.a : d.b) : null;
     for (const side of [0, 1] as const) {
       const roomId = side === 0 ? d.a : d.b;
       const s = side === 0 ? -1 : 1; // frame normal points a -> b: room a's face is on the -n side
@@ -44,12 +55,12 @@ export function markerDefs(level: Level): MarkerDef[] {
       const room = def.rooms[level.roomIndex[roomId]!]!;
       // on the lintel face, just above the frame's header (header top = height + 0.12)
       const y = Math.min(f.height + 0.22, room.ceiling - 0.1);
-      out.push({ doorwayId: d.id, index: f.index, roomId, x: mx + nx * 0.02, y, z: mz + nz * 0.02, nx, nz, color, dead: false, flicker: null });
+      out.push({ doorwayId: d.id, index: f.index, roomId, x: mx + nx * 0.02, y, z: mz + nz * 0.02, nx, nz, color, dead: false, flicker: null, relayRoom });
     }
   }
-  // a fifth dead, four flickering: chosen by a stable hash of doorway + side, never the lift's
+  // a fifth dead, four flickering: chosen by a stable hash of doorway + side, never the lift's or a relay room's
   const key = (m: MarkerDef): number => hashStr(`${m.doorwayId}:${m.roomId}:egress`);
-  const cand = out.filter((m) => m.color !== 'white').sort((a, b) => key(a) - key(b));
+  const cand = out.filter((m) => m.color === 'green').sort((a, b) => key(a) - key(b));
   const nDead = Math.round(out.length / 5);
   cand.slice(0, nDead).forEach((m) => { m.dead = true; });
   cand.slice(nDead, nDead + 4).forEach((m) => { const h = key(m); m.flicker = { period: 2.6 + ((h >>> 8) % 1000) / 1000 * 1.8, phase: (h % 997) / 997 }; });
@@ -66,13 +77,16 @@ export function markerLevel(m: MarkerDef, t: number): number {
 }
 
 const HEX: Record<MarkerColor, number> = { green: 0x30ff6a, amber: 0xffa424, white: 0xdfe9ff };
+/** a relay room whose relay is thrown: steady pale green-white ("done") */
+const DONE_HEX = 0xc8ffd8;
+const DONE_GAIN = 1.5;
 /** HDR core intensity per colour (white reads brighter to the eye: kept a little lower) */
 const GAIN: Record<MarkerColor, number> = { green: 2.0, amber: 2.1, white: 1.6 };
 
 const VS = /* glsl */ `
-attribute vec3 aCenter; attribute vec2 aNormal; attribute vec3 aColor; attribute float aLevel;
+attribute vec3 aCenter; attribute vec2 aNormal; attribute vec3 aColor; attribute float aLevel; attribute float aDouble;
 uniform float uPxPerTan;
-varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol;
+varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol; varying float vDouble;
 void main() {
   vec4 cv = viewMatrix * vec4(aCenter, 1.0);
   float d = -cv.z;
@@ -80,9 +94,12 @@ void main() {
   float face = smoothstep(-0.03, 0.1, dot(toCam / max(length(toCam), 1e-4), aNormal));
   if (aLevel * face <= 0.002 || d < 0.1) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); return; }
   float px = d * uPxPerTan;                                  // metres per pixel at this distance
-  vec2 core = max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);   // a 10 x 2.4 cm bar, never under ~4 x 2 px
-  float area = (0.05 * 0.012) / (core.x * core.y);           // energy kept roughly constant when enlarged
-  float halo = max(0.09, 5.0 * px);
+  // a 10 x 2.4 cm bar, never under ~4 x 2 px; relay rooms: two 13 x 4 cm bars side by side (34 cm overall),
+  // never under ~14 x 4 px, so the pair still reads as a pair at 15-25 m
+  vec2 core = aDouble > 0.5 ? max(vec2(0.17, 0.02), vec2(7.0, 2.0) * px) : max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);
+  float area = aDouble > 0.5 ? (0.17 * 0.02) / (core.x * core.y) : (0.05 * 0.012) / (core.x * core.y);
+  float halo = max(aDouble > 0.5 ? 0.16 : 0.09, 5.0 * px);
+  vDouble = aDouble;
   vec2 ext = core + halo;
   // every corner at the centre's depth, nudged toward the eye: the halo is never cut by its own wall,
   // while walls and doors in front still hide the whole marker
@@ -92,11 +109,13 @@ void main() {
   vCol = aColor * aLevel * face * clamp(pow(area, 0.45), 0.3, 1.0);
 }`;
 const FS = /* glsl */ `
-varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol;
+varying vec2 vLocal; varying vec2 vCore; varying float vHalo; varying vec3 vCol; varying float vDouble;
 uniform float uHalo;
 void main() {
   vec2 q = abs(vLocal) / vCore;
   float core = 1.0 - smoothstep(0.55, 1.0, max(q.x, q.y));
+  // the double bar: a dark gap through the middle third
+  if (vDouble > 0.5) core *= smoothstep(0.16, 0.3, q.x);
   float r = length(max(abs(vLocal) - vCore, 0.0)) / vHalo;
   float halo = exp(-r * r * 5.0) * (1.0 - smoothstep(0.8, 1.0, r));
   gl_FragColor = vec4(vCol * (core + halo * uHalo), 1.0);
@@ -106,6 +125,8 @@ export class EgressMarkers {
   readonly defs: MarkerDef[];
   readonly mesh: THREE.Mesh;
   private readonly level: THREE.InstancedBufferAttribute;
+  private readonly color: THREE.InstancedBufferAttribute;
+  private readonly base: Float32Array;
   private readonly mat: THREE.ShaderMaterial;
   /** markers currently lit and in a drawn room (for the dark-frame reflection pass) */
   litCount = 0;
@@ -116,16 +137,21 @@ export class EgressMarkers {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    const c = new Float32Array(n * 3), nm = new Float32Array(n * 2), col = new Float32Array(n * 3);
+    const c = new Float32Array(n * 3), nm = new Float32Array(n * 2), col = new Float32Array(n * 3), dbl = new Float32Array(n);
     const tmp = new THREE.Color();
     this.defs.forEach((m, i) => {
       c.set([m.x, m.y, m.z], i * 3); nm.set([m.nx, m.nz], i * 2);
       tmp.setHex(HEX[m.color]).multiplyScalar(GAIN[m.color]);
       col.set([tmp.r, tmp.g, tmp.b], i * 3);
+      dbl[i] = m.relayRoom ? 1 : 0;
     });
+    this.base = col.slice();
     g.setAttribute('aCenter', new THREE.InstancedBufferAttribute(c, 3));
     g.setAttribute('aNormal', new THREE.InstancedBufferAttribute(nm, 2));
-    g.setAttribute('aColor', new THREE.InstancedBufferAttribute(col, 3));
+    this.color = new THREE.InstancedBufferAttribute(col, 3);
+    this.color.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aColor', this.color);
+    g.setAttribute('aDouble', new THREE.InstancedBufferAttribute(dbl, 1));
     this.level = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
     this.level.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aLevel', this.level);
@@ -144,18 +170,31 @@ export class EgressMarkers {
     this.mesh.layers.enable(selfLitLayer);
   }
 
-  /** per frame: flicker, and only markers in rooms that are being drawn (so nothing shows through culled walls) */
-  update(t: number, visible: (roomId: string) => boolean, cam: THREE.Vector3, fov: number, targetHeight: number): void {
+  /**
+   * per frame: flicker, and only markers in rooms that are being drawn (so nothing shows through culled walls).
+   * `relayDone(roomId)`: that relay room's relay is thrown (its markers turn steady pale green-white).
+   */
+  update(t: number, visible: (roomId: string) => boolean, cam: THREE.Vector3, fov: number, targetHeight: number, relayDone: (roomId: string) => boolean = () => false): void {
     const a = this.level.array as Float32Array;
-    let lit = 0;
+    const col = this.color.array as Float32Array;
+    let lit = 0, colChanged = false;
+    const doneCol = new THREE.Color(DONE_HEX).multiplyScalar(DONE_GAIN);
     this.defs.forEach((m, i) => {
       const dist = Math.hypot(m.x - cam.x, m.z - cam.z);
-      const v = visible(m.roomId) ? markerLevel(m, t) * (1 - smoothstep(40, 46, dist)) : 0;
+      let lv = markerLevel(m, t);
+      if (m.relayRoom) {
+        const done = relayDone(m.relayRoom);
+        if (!done) lv *= relayPulse(t);
+        const r = done ? doneCol.r : this.base[i * 3]!, gg = done ? doneCol.g : this.base[i * 3 + 1]!, b = done ? doneCol.b : this.base[i * 3 + 2]!;
+        if (col[i * 3] !== r || col[i * 3 + 1] !== gg || col[i * 3 + 2] !== b) { col[i * 3] = r; col[i * 3 + 1] = gg; col[i * 3 + 2] = b; colChanged = true; }
+      }
+      const v = visible(m.roomId) ? lv * (1 - smoothstep(40, 46, dist)) : 0;
       a[i] = v;
       if (v > 0.01) lit++;
     });
     this.litCount = lit;
     this.level.needsUpdate = true;
+    if (colChanged) this.color.needsUpdate = true;
     this.mat.uniforms.uPxPerTan!.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, targetHeight);
   }
 

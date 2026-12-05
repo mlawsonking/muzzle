@@ -59,11 +59,29 @@ export function flashCurve(age: number, reduced: boolean): FlashSample {
 /** Peak time of the curve: the afterimage is captured on the first frame at/after it. */
 const peakAge = (reduced: boolean): number => (reduced ? 0.05 : 0);
 
+/**
+ * A relay's discharge when it is thrown: ONE hard blue-white arc of ~120 ms (full for 70 ms, then a 25 ms tail),
+ * a light at the panel. Reduced: 30 % peak, a 50 ms soft attack and a slower, gentler tail. Like a shot it counts
+ * toward the 3-per-second governor and burns into the afterimage.
+ */
+export function arcCurve(age: number, reduced: boolean): number {
+  if (!(age >= 0)) return 0;
+  // normal: it strikes at once (60 % on its very first frame, full within 12 ms), like the muzzle flash
+  if (!reduced) return age > 0.2 ? 0 : (0.6 + 0.4 * smoothstep(0, 0.012, age)) * (age < 0.07 ? 1 : Math.exp(-(age - 0.07) / 0.025));
+  if (age > 0.5) return 0;
+  return 0.3 * smoothstep(0, 0.05, age) * (age < 0.08 ? 1 : Math.exp(-(age - 0.08) / 0.07));
+}
+const ARC_PEAK_AGE = (reduced: boolean): number => (reduced ? 0.05 : 0);
+/** candela of the arc at its peak (the muzzle flash is 85, next to the eye) */
+const ARC_PEAK = 70;
+const ARC_COLOR = new THREE.Color(0xc4d8ff);
+const ARC_COLOR_REDUCED = new THREE.Color(0xd6dcea);
+
 /** shader strength of the adaptation term (HDR, before exposure/tonemap) at full adaptation */
 const ADAPT_STRENGTH = 0.014;
 
 /** Never more than 3 luminance flashes per second from any effect (shots are capped at 2.5/s by the sim). */
-class FlashGovernor {
+export class FlashGovernor {
   private last = -1e9;
   note(t: number): void { this.last = t; }
   allowed(t: number): boolean { return t - this.last >= 1 / 3 + 1e-3; }
@@ -120,6 +138,11 @@ interface Stage {
   impact: THREE.PointLight;
   dark: THREE.PointLight;
   ledLights: THREE.PointLight[];
+  /** the relay discharge: a shadowed spot at the panel, dark except for ~120 ms when a relay is thrown */
+  arc: THREE.SpotLight;
+  /** the same discharge's near glow (unshadowed): lights the panel face and the wall around it, which the spot,
+   *  pointing out into the room, cannot */
+  arcNear: THREE.PointLight;
   markers: EgressMarkers;
   hemi: THREE.HemisphereLight;
   reflRT: THREE.WebGLRenderTarget | null;
@@ -190,6 +213,15 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   let deathFrom = { yaw: 0, pitch: 0 };
   let deathFlashAt = -1;
   let deathFlashUsed = false;
+  // relay discharge: waiting for the governor, then running
+  let arcPending: { relayId: string; since: number } | null = null;
+  let arcStart = -1e9, arcPanel: { contact: THREE.Vector3; normal: THREE.Vector3 } | null = null, arcCount = 0, arcCore = 0;
+  let dimShot = -1;            // a shot fired within 1/3 s of an arc: its flash is merged into the arc's tail
+  let preArcT = 0;
+  // debug only (scripts/shots.cjs): draw the creature at a fixed place in a fixed posture/speed, independent of the sim's
+  // hunter (which the script parks far away), so pose screenshots are deterministic and bullets never touch it
+  let poseHunter: { x: number; z: number; facing: number; posture: string; speed: number; mode: string } | null = null;
+  let poseGait = 0;
   // flash shot bookkeeping
   let impactShot: ShotInfo | null = null;
   let pendingSmoke = 0;
@@ -209,7 +241,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:50;font:11px/1.35 monospace;color:#7f8;background:rgba(0,0,0,.55);padding:4px 6px;pointer-events:none;white-space:pre';
     document.body.appendChild(overlay);
-    (window as unknown as { __muzzleRender: unknown }).__muzzleRender = { stats, flashStats, get quality() { return stage?.quality; }, get memAge() { return memAge; }, get adapt() { return adapt.level; }, get markers() { return stage ? { total: stage.markers.defs.length, lit: stage.markers.litCount } : null; }, set freezeDeath(v: boolean) { deathFreeze = v; }, get fx() { return stage?.fx; }, get camera() { return camera; }, get death() { return { deathAt, dnow, deathFlashAt, deathFlashUsed, core: dbgCore, ember: dbgEmber }; }, get creatures() { return stage?.creatures.map((c) => { const b = new THREE.Box3().setFromObject(c.object); return { visible: c.object.visible, parent: !!c.object.parent, pos: c.object.position.toArray(), box: [b.min.toArray(), b.max.toArray()], factory: !!stage?.creatureFactory }; }); } };
+    (window as unknown as { __muzzleRender: unknown }).__muzzleRender = { stats, flashStats, get quality() { return stage?.quality; }, get memAge() { return memAge; }, get adapt() { return adapt.level; }, get markers() { return stage ? { total: stage.markers.defs.length, lit: stage.markers.litCount } : null; }, set freezeDeath(v: boolean) { deathFreeze = v; }, get fx() { return stage?.fx; }, set poseHunter(v: typeof poseHunter) { poseHunter = v; }, get arc() { return { age: fxTime - arcStart, core: arcCore, pending: !!arcPending, count: arcCount }; }, get camera() { return camera; }, get death() { return { deathAt, dnow, deathFlashAt, deathFlashUsed, core: dbgCore, ember: dbgEmber }; }, get creatures() { return stage?.creatures.map((c) => { const b = new THREE.Box3().setFromObject(c.object); return { visible: c.object.visible, parent: !!c.object.parent, pos: c.object.position.toArray(), box: [b.min.toArray(), b.max.toArray()], factory: !!stage?.creatureFactory }; }); } };
   }
 
   function buildStage(q: Quality): Stage {
@@ -243,7 +275,20 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     spot.shadow.camera.far = 35;
     spot.shadow.radius = 1;
     spot.map = spotGradient();
+    // shadow maps are only re-rendered for the light that is actually on (see render())
+    spot.shadow.autoUpdate = false;
     scene.add(spot, spot.target);
+    const arc = new THREE.SpotLight(0xffffff, 0, 22, 1.2, 0.55, DECAY);
+    arc.castShadow = true;
+    arc.shadow.mapSize.set(TIER[q].shadow >> 1, TIER[q].shadow >> 1);
+    arc.shadow.bias = -0.0008;
+    arc.shadow.normalBias = 0.03;
+    arc.shadow.camera.near = 0.05;
+    arc.shadow.camera.far = 22;
+    arc.shadow.autoUpdate = false;
+    scene.add(arc, arc.target);
+    const arcNear = new THREE.PointLight(0xffffff, 0, 4.5, DECAY);
+    scene.add(arcNear);
     const fill = new THREE.PointLight(0xffffff, 0, 2.0, DECAY);
     const impact = new THREE.PointLight(0xffa050, 0, 3, 2);
     const dark = new THREE.PointLight(0x9fb2d0, 0, 1.8, 2);
@@ -252,7 +297,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffffff, 0, 3.2, 2); ledLights.push(l); scene.add(l); }
     const hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 0);
     scene.add(hemi);
-    for (const l of [spot, fill, impact, dark, hemi, ...ledLights]) l.layers.enableAll();
+    for (const l of [spot, arc, arcNear, fill, impact, dark, hemi, ...ledLights]) l.layers.enableAll();
     // the faint near light only ever touches the gun in your hands (viewmodel layer): the world gets nothing
     // from it, so the dark is dark; seeing the room without a flash is dark adaptation (materials.ts)
     dark.layers.set(1);
@@ -268,7 +313,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // ~8-10 px core at 1280x720 regardless of distance (sizeAttenuation off), slightly wide
     shine.scale.set(0.05, 0.042, 1); shine.visible = false; shine.renderOrder = 6;
     scene.add(shine);
-    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, markers, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
+    const st: Stage = { quality: q, scene, mats, level, fx, post, water, spot, fill, impact, dark, ledLights, arc, arcNear, markers, hemi, reflRT, creatures: [], creatureFactory: null, viewmodel, disc, shine };
     void loadCreatureFactory().then((f) => { if (f && stage === st) { st.creatureFactory = f; for (const c of st.creatures) { scene.remove(c.object); c.dispose(); } st.creatures = []; } });
     void loadViewmodelFactory().then((f) => {
       if (!f || stage !== st) return;
@@ -291,7 +336,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     st.viewmodel.dispose();
     for (const c of st.creatures) c.dispose();
     st.level.dispose(); st.markers.dispose(); st.fx.dispose(); (st.shine.material as THREE.SpriteMaterial).map?.dispose(); (st.shine.material as THREE.Material).dispose(); st.post.dispose(); st.mats.dispose(); st.water?.dispose(); st.reflRT?.dispose(); st.disc.dispose();
-    st.spot.shadow.map?.dispose();
+    st.spot.shadow.map?.dispose(); st.arc.shadow.map?.dispose();
   }
   function applySize(st: Stage): void {
     const pr = Math.min(window.devicePixelRatio || 1, TIER[st.quality].pixelRatio);
@@ -315,7 +360,7 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
   function resetEffects(): void {
     stage?.fx.reset();
     if (stage) stage.post.clearMemory(gl);
-    memAge = 1e9; capturedFor = -1; adapt = { level: 0, dark: 0 }; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false; deathHunter = null;
+    memAge = 1e9; capturedFor = -1; adapt = { level: 0, dark: 0 }; arcPending = null; arcStart = -1e9; arcPanel = null; arcCore = 0; dimShot = -1; deathAt = -1; deathFlashAt = -1; deathFlashUsed = false; deathHunter = null;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -439,6 +484,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
           st.fx.impact(e.shot, surf, reduced);
           if (surf === 'water' && st.water) st.water.drop(e.shot.hitPoint.x, e.shot.hitPoint.z, 0.12, -2.2);
         }
+      } else if (e.type === 'relay' && e.state === 'thrown' && deathAt < 0) {
+        arcPending = { relayId: e.relayId, since: fxTime };
       } else if (e.type === 'sound' && st.water) {
         const s = e.sound;
         if (s.material === 'water' || (s.kind === 'hunter-step' && s.roomId === 'flooded_hall')) st.water.drop(s.pos.x, s.pos.z, 0.22, s.kind === 'hunter-step' ? -1.4 : -0.7);
@@ -476,13 +523,19 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     // ---- flash
     const w = world.player.weapon;
     const newShot = w.shotsFired !== lastShotSeen;
-    if (newShot) { lastShotSeen = w.shotsFired; gov.note(fxTime); }
+    if (newShot) {
+      lastShotSeen = w.shotsFired;
+      // a shot right on top of a relay arc would be a second flash inside 1/3 s: it is merged into the arc's tail
+      if (fxTime - arcStart < 1 / 3) dimShot = w.shotsFired;
+      gov.note(fxTime);
+    }
     // dark adaptation: every flash costs it (the death flash below too)
     adapt = adaptStep(adapt, fxDt, newShot ? (reduced ? 'reduced' : 'normal') : 'none');
     for (; pendingSmoke > 0; pendingSmoke--) st.fx.muzzleSmoke(muzzle, camDir, reduced);
     const shotAge = w.lastShotTime >= 0 ? Math.max(0, simT - w.lastShotTime) : 1e9;
     // after death the sim is frozen (possibly mid-flash): the renderer owns the light from here on
     let fs = deathAt >= 0 ? { core: 0, ember: 0 } : flashCurve(shotAge, reduced);
+    if (dimShot === w.shotsFired) fs = { core: fs.core * 0.25, ember: fs.ember };
     // death: one last involuntary flash, if it would not exceed 3 flashes/s
     let deathFlash = false;
     if (deathAt >= 0 && !deathFlashUsed && dnow >= deathFlashAt) {
@@ -520,7 +573,45 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       st.impact.position.set(impactShot.hitPoint.x + n.x * 0.12, impactShot.hitPoint.y + n.y * 0.12, impactShot.hitPoint.z + n.z * 0.12);
       st.impact.intensity = lightOn ? (reduced ? 0.6 : 3) * (fs.core * 0.6 + fs.ember * 4) : 0;
     } else st.impact.intensity = 0;
-    gl.shadowMap.needsUpdate = lightOn && !fullbright;
+    // ---- relay discharge (its own light at the panel; counts toward the flash governor)
+    if (arcPending && deathAt < 0) {
+      if (gov.allowed(fxTime)) {
+        const panel = st.level.relays.find((r) => r.id === arcPending!.relayId) ?? null;
+        arcPending = null;
+        if (panel) {
+          arcPanel = panel; arcStart = fxTime; arcCount++; gov.note(fxTime);
+          adapt = adaptStep(adapt, 0, reduced ? 'reduced' : 'normal');
+          st.fx.arcSparks(tmpV.copy(panel.contact).addScaledVector(panel.normal, 0.03), panel.normal, 16, reduced);
+        }
+      } else if (fxTime - arcPending.since > 2) arcPending = null; // under sustained fire: the relay still reads as thrown (lamps, markers)
+    } else if (deathAt >= 0) arcPending = null;
+    // pre-arcs: a held lever spits a tiny spark now and then from its contacts
+    preArcT -= fxDt;
+    for (const rs of world.relays) {
+      const it = world.player.interact;
+      const prog = it.kind === 'relay' && it.targetId === rs.id ? it.progress : rs.progress;
+      if (rs.thrown || prog < 0.25 || preArcT > 0) continue;
+      const panel = st.level.relays.find((r) => r.id === rs.id);
+      if (panel) { st.fx.arcSparks(tmpV.copy(panel.contact).addScaledVector(panel.normal, 0.03), panel.normal, 2, reduced); preArcT = 0.22 + 0.25 * (1 - prog); }
+    }
+    arcCore = deathAt >= 0 || !arcPanel ? 0 : arcCurve(fxTime - arcStart, reduced);
+    const arcOn = arcCore > 1e-4 && sceneCut > 0 && !fullbright;
+    const arc = st.arc;
+    if (arcOn && arcPanel) {
+      arc.position.copy(arcPanel.contact).addScaledVector(arcPanel.normal, 0.09);
+      arc.target.position.copy(arcPanel.contact).addScaledVector(arcPanel.normal, 6).add(tmpOff.set(0, -1.2, 0));
+      arc.target.updateMatrixWorld();
+      arc.color.copy(reduced ? ARC_COLOR_REDUCED : ARC_COLOR);
+      arc.intensity = ARC_PEAK * arcCore * (reduced ? 0.8 : 1);
+      arc.penumbra = reduced ? 0.8 : 0.55;
+      st.arcNear.position.copy(arcPanel.contact).addScaledVector(arcPanel.normal, 0.3);
+      st.arcNear.color.copy(arc.color);
+      st.arcNear.intensity = 2.2 * arcCore * (reduced ? 0.8 : 1);
+    } else { arc.intensity = 0; st.arcNear.intensity = 0; }
+    const anyLit = lightOn || arcOn;
+    st.spot.shadow.needsUpdate = lightOn && !fullbright;
+    arc.shadow.needsUpdate = arcOn;
+    gl.shadowMap.needsUpdate = anyLit && !fullbright;
 
     // custom-shader view of the light
     const lu = lightUniforms;
@@ -556,12 +647,12 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       L.intensity = 0.05 * o.l.level;
     });
     // ---- egress markers: flicker, and only in rooms being drawn
-    st.markers.update(fxTime, (id) => vis.has(id), camera.position, camera.fov, st.post.sceneRT.height);
+    st.markers.update(fxTime, (id) => vis.has(id), camera.position, camera.fov, st.post.sceneRT.height, (roomId) => world.relays.some((r) => r.thrown && levelData.def.relays.find((d) => d.id === r.id)?.roomId === roomId));
     // ---- dark adaptation (a material term on room surfaces; zero while anything is lit)
     {
       const a = Number.isFinite(adaptParam) ? Math.min(1, Math.max(0, adaptParam)) : adapt.level;
       const k = a * a * (3 - 2 * a);
-      adaptUniforms.uAdapt.value = fullbright || lightOn || deathAt >= 0 ? 0 : ADAPT_STRENGTH * k * adaptScale * adaptGain;
+      adaptUniforms.uAdapt.value = fullbright || anyLit || deathAt >= 0 ? 0 : ADAPT_STRENGTH * k * adaptScale * adaptGain;
       adaptUniforms.uAdaptFrame.value = (adaptUniforms.uAdaptFrame.value + 1) % 97;
     }
     st.dark.position.copy(camera.position);
@@ -584,7 +675,13 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
         return c;
       });
     }
-    world.hunters.forEach((h, i) => { const c = st.creatures[i]; if (c) c.object.visible = deathAt >= 0 || (h.roomId ? vis.has(h.roomId) : true); });
+    const posed = debug && poseHunter && deathAt < 0 ? poseHunter : null;
+    if (posed) poseGait += (fxDt * posed.speed * Math.PI) / 1.3;
+    world.hunters.forEach((h, i) => {
+      const c = st.creatures[i]; if (!c) return;
+      const rid = posed && i === 0 ? roomAt(levelData, { x: posed.x, z: posed.z })?.id ?? null : h.roomId;
+      c.object.visible = deathAt >= 0 || (rid ? vis.has(rid) : true);
+    });
     world.hunters.forEach((h, i) => {
       // during the death the creature is posed by a proxy (the world stays untouched)
       let hs: HunterState = h;
@@ -592,6 +689,11 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
         const pos = { x: deathHunter.x, z: deathHunter.z };
         hs = { ...h, pos, prevPos: pos, facing: deathHunter.facing, prevFacing: deathHunter.facing, vel: { x: 0, z: 0 }, mode: 'attack', modeTime: 0.2 } as HunterState;
         (hs as HunterState & { posture?: string }).posture = 'windup';
+      } else if (posed && i === 0) {
+        const pos = { x: posed.x, z: posed.z };
+        const f = vmath.forwardOf(posed.facing);
+        hs = { ...h, pos, prevPos: pos, facing: posed.facing, prevFacing: posed.facing, vel: { x: f.x * posed.speed, z: f.z * posed.speed }, mode: posed.mode, modeTime: 5, gaitPhase: poseGait, roomId: roomAt(levelData, pos)?.id ?? h.roomId } as HunterState;
+        Object.assign(hs, { posture: posed.posture, moveSpeed: posed.speed, headYaw: posed.facing, staggerDir: null });
       }
       try { st.creatures[i]!.update(hs, alpha, fxDt, events, camera.position); } catch (e) { console.warn('[render] creature update', e); }
     });
@@ -607,8 +709,8 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
         const to = tmpShine3.copy(camera.position).sub(dish);
         const d = to.length(); to.divideScalar(d || 1);
         const facing = fwd.dot(to);
-        if (d > 8 && d < 40 && facing > 0.64 && levelData.collision.lineOfSight({ x: camera.position.x, z: camera.position.z }, { x: dish.x, z: dish.z })) {
-          const k = Math.min(1, energy / (reduced ? 0.3 : 1)) * smoothstep(0.64, 0.85, facing) * smoothstep(8, 14, d) * (1 - smoothstep(34, 40, d)) * (reduced ? 0.45 : 1);
+        if (d > 5 && d < 40 && facing > 0.64 && levelData.collision.lineOfSight({ x: camera.position.x, z: camera.position.z }, { x: dish.x, z: dish.z })) {
+          const k = Math.min(1, energy / (reduced ? 0.3 : 1)) * smoothstep(0.64, 0.85, facing) * smoothstep(5, 10, d) * (1 - smoothstep(34, 40, d)) * (reduced ? 0.45 : 1);
           (st.shine.material as THREE.SpriteMaterial).color.setRGB(0.62 * k, 0.68 * k, 0.74 * k);
           st.shine.position.copy(dish);
           st.shine.visible = k > 0.01;
@@ -666,19 +768,22 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     const hazeOn = lightOn && !fullbright && TIER[st.quality].haze;
     if (hazeOn) post.haze(gl, camera, air.haze, air.mist);
     else post.hazeValid = false;
-    if (TIER[st.quality].bloom && (lightOn || st.fx.hot > 0.3) && !fullbright) post.bloom(gl, reduced ? 2.0 : 1.1, hazeOn);
+    if (TIER[st.quality].bloom && (anyLit || st.fx.hot > 0.3) && !fullbright) post.bloom(gl, reduced ? 2.0 : 1.1, hazeOn);
     else post.bloomValid = false;
 
     // ---- afterimage memory
-    const exposure = 1.0 * (reduced || fullbright ? 1 : 1 + 0.55 * fs.core);
+    const exposure = 1.0 * (reduced || fullbright ? 1 : 1 + 0.55 * Math.max(fs.core, arcCore));
     const shotId = deathFlashUsed && deathFlashAt > 0 ? -2 : w.shotsFired;
     const ageNow = deathFlashUsed && deathFlashAt > 0 ? (dnow - deathFlashAt) / 1000 : shotAge;
-    const wantCapture = !fullbright && lightOn && capturedFor !== shotId && ageNow >= peakAge(reduced) - 1e-4;
+    const arcKey = -100 - arcCount;
+    const wantShotCapture = !fullbright && lightOn && dimShot !== w.shotsFired && capturedFor !== shotId && ageNow >= peakAge(reduced) - 1e-4;
+    const wantArcCapture = !fullbright && arcOn && capturedFor !== arcKey && fxTime - arcStart >= ARC_PEAK_AGE(reduced) - 1e-4;
+    const wantCapture = wantShotCapture || wantArcCapture;
     const reproj = Number.isFinite(memReprojParam) ? memReprojParam : 1;
     if (wantCapture) {
       // a new flash replaces the memory; the old one is not blended in
-      post.capture(gl, { exposure, gain: reduced ? 1.0 : 0.6, hazeOn, bloomStr: reduced ? 0.03 : 0.08, near: camera.near, far: camera.far });
-      capturedFor = shotId;
+      post.capture(gl, { exposure, gain: reduced ? 1.0 : 0.6, hazeOn, bloomStr: reduced ? 0.03 : 0.08, near: camera.near, far: camera.far, creature: creatureMaskTarget(st) });
+      capturedFor = wantArcCapture && !wantShotCapture ? arcKey : shotId;
       memAge = 0; memReduced = reduced;
       memQuat.copy(camera.quaternion); memPos.copy(camera.position);
       memTan.set(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect, Math.tan((camera.fov * Math.PI) / 360));
@@ -686,7 +791,11 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
     else if (memAge < 1e8) memAge = 1e9;
 
     // ---- composite
-    const memVisible = 1; // composited with max(): it only shows where it is brighter than the fading scene
+    // composited with max(): it only shows where it is brighter than the fading scene. While the live light is
+    // still up the memory stays out of it: its blur (and the 8 px re-projection grid) would otherwise paint the lit
+    // wall over a thin dark figure in the flash frame itself. It takes over as the light dies (the crossover is
+    // smooth: the shots --seq luminance check counts no extra rise).
+    const memVisible = 1 - smoothstep(0.05, 0.6, Math.max(fs.core, arcCore));
     post.composite(gl, {
       exposure, bloomStr: reduced ? 0.03 : 0.08, dirtStr: reduced ? 0 : 0.6 * fs.core, ca: reduced ? 0.0 : 0.002 + 0.008 * fs.core, hazeOn,
       sceneGain: sceneCut, memVisible: memAge < MEM_LIFE ? memVisible : 0, memAge, memReproj: reproj, reduced,
@@ -701,6 +810,13 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
       overlayT = now;
       overlay.textContent = `${st.quality}  ${stats.frameMs.toFixed(1)} ms/frame  cpu ${stats.cpuMs.toFixed(1)} ms\ncalls ${stats.calls}  tris ${stats.triangles}${lightOn ? '  FLASH' : ''}\nlast flash frame: calls ${flashStats.calls}  tris ${flashStats.triangles}\nroom ${here?.id ?? '-'}  mem ${memAge < MEM_LIFE ? memAge.toFixed(2) : '-'}  adapt ${adapt.level.toFixed(2)}  egress ${st.markers.litCount}`;
     }
+  }
+
+  /** the hunter as it is in this flash frame, for the afterimage's creature mask (null when it is not drawn) */
+  function creatureMaskTarget(st: Stage): { root: THREE.Object3D; camera: THREE.Camera } | null {
+    const c = st.creatures[0];
+    if (!c || !c.object.visible || !c.object.parent || deathAt >= 0) return null;
+    return { root: c.object, camera };
   }
 
   /** BFS over doorways from the camera's room; closed doors stop it (their leaves still draw). */

@@ -92,7 +92,7 @@ varying vec3 vColor;
 void main() { gl_FragColor = vec4(vColor, 1.0); }`;
 
 interface Smoke { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; age: number; life: number; seed: number; kind: number }
-interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; heat: number }
+interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; heat: number; cold?: boolean }
 interface Chip { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; rz: number; s: number; rest: boolean; alive: boolean; sink: boolean }
 interface Hole { age: number; hot: number; pos: THREE.Vector3 }
 
@@ -357,6 +357,16 @@ export class Fx {
     this.hole(p, n, surface);
   }
 
+  /** an electrical discharge at a relay's contacts: a few blue-white sparks that spill out and fall */
+  arcSparks(p: THREE.Vector3, n: THREE.Vector3, count: number, reduced: boolean): void {
+    const k = Math.round(count * (reduced ? 0.4 : 1));
+    for (let i = 0; i < k; i++) {
+      if (this.sparks.length >= this.counts.sparks) this.sparks.shift();
+      const v = n.clone().multiplyScalar(0.6 + this.rand() * 2.2).add(new THREE.Vector3((this.rand() - 0.5) * 2.2, (this.rand() - 0.2) * 2.0, (this.rand() - 0.5) * 2.2));
+      this.sparks.push({ x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, life: 0.25 + this.rand() * 0.55, heat: (reduced ? 0.35 : 0.8) * (0.5 + this.rand() * 0.5), cold: true });
+    }
+  }
+
   private chip(p: THREE.Vector3, v: THREE.Vector3, s: number, sink: boolean): void {
     const c: Chip = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, rx: this.rand() * 6, ry: this.rand() * 6, rz: this.rand() * 6, s, rest: false, alive: true, sink };
     if (this.chips.length < this.counts.debris) this.chips.push(c);
@@ -425,8 +435,13 @@ export class Fx {
       pa.setXYZ(i * 2, s.x, s.y, s.z);
       pa.setXYZ(i * 2 + 1, s.x - s.vx * tl, s.y - s.vy * tl, s.z - s.vz * tl);
       const heat = s.heat * k * k * 14;
-      ca.setXYZ(i * 2, heat, heat * 0.55, heat * 0.18);
-      ca.setXYZ(i * 2 + 1, heat * 0.4, heat * 0.12, heat * 0.02);
+      if (s.cold) {
+        ca.setXYZ(i * 2, heat * 0.6, heat * 0.75, heat);
+        ca.setXYZ(i * 2 + 1, heat * 0.15, heat * 0.2, heat * 0.4);
+      } else {
+        ca.setXYZ(i * 2, heat, heat * 0.55, heat * 0.18);
+        ca.setXYZ(i * 2 + 1, heat * 0.4, heat * 0.12, heat * 0.02);
+      }
       hot = Math.max(hot, heat);
     }
     this.sparkGeo.setDrawRange(0, sp.length * 2);

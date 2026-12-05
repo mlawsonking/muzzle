@@ -117,8 +117,8 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
     // iliac blades: sharp hip points that catch light
     ell([s * 0.115, 1.155, -0.005], [0.03, 0.055, 0.075], 0.035, ['pelvis'], [s * 0.4, 1, -0.3]);
   }
-  ell([0, 1.27, 0.045], [0.08, 0.15, 0.065], 0.06, ['pelvis', 'spine1', 'spine2']); // starved abdomen
-  ell([0, 1.645, 0.02], [0.2, 0.255, 0.15], 0.07, ['spine1', 'spine2', 'spine3', 'clavL', 'clavR'], [0, 1, -0.08], [0, 0, 1], 'ribcage');
+  ell([0, 1.27, 0.045], [0.1, 0.15, 0.085], 0.07, ['pelvis', 'spine1', 'spine2']); // starved abdomen (fuller than bone: it must read as a body, not a skeleton)
+  ell([0, 1.645, 0.02], [0.225, 0.27, 0.172], 0.08, ['spine1', 'spine2', 'spine3', 'clavL', 'clavR'], [0, 1, -0.08], [0, 0, 1], 'ribcage');
   ell([0, 1.6, -0.1], [0.022, 0.18, 0.03], 0.035, ['spine2', 'spine3'], [0, 1, 0.12]); // keel sternum
   // costal margin: the lower rib edge flares out over the hollow belly
   for (const s of SIDES) ell([s * 0.1, 1.45, -0.04], [0.06, 0.03, 0.08], 0.04, ['spine2'], [s * 0.6, 1, 0.4]);
@@ -152,7 +152,7 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
   // trapezius: a hunched yoke of muscle from the neck root out to each shoulder
   for (const s of SIDES) {
     const a: V3 = [s * 0.02, 1.97, 0.06], b: V3 = [s * 0.26, 1.9, 0.055];
-    ell(mul(add(a, b), 0.5), [0.055, 0.15, 0.065], 0.05, ['spine3', 'clav' + sideName(s), 'neck1'], sub(b, a), [0, 0.3, 1]);
+    ell(mul(add(a, b), 0.5), [0.072, 0.16, 0.085], 0.06, ['spine3', 'clav' + sideName(s), 'neck1'], sub(b, a), [0, 0.3, 1]);
   }
   // ---- neck: thin column with two tendon cords
   cone([0, 1.86, 0.03], [0, 2.0, -0.005], 0.05, 0.038, 0.04, ['spine3', 'neck1', 'neck2']);
@@ -198,10 +198,10 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
     const n = sideName(s);
     const sh = bp('upper' + n), el = bp('fore' + n), wr = bp('hand' + n), kn = bt('hand' + n);
     const thick = s > 0 ? 1.08 : 1.0; // right arm a touch heavier
-    ball(add(sh, [s * 0.012, 0.012, 0.0]), 0.056, 0.045, ['upper' + n, 'clav' + n]);
-    cone(sh, el, 0.047 * thick, 0.032 * thick, 0.035, ['clav' + n, 'upper' + n, 'fore' + n]);
+    ball(add(sh, [s * 0.012, 0.012, 0.0]), 0.068, 0.05, ['upper' + n, 'clav' + n]);
+    cone(sh, el, 0.062 * thick, 0.044 * thick, 0.04, ['clav' + n, 'upper' + n, 'fore' + n]);
     // wiry muscle belly high on the upper arm
-    ell(add(sh, mul(sub(el, sh), 0.33)), [0.038 * thick, 0.13, 0.034], 0.04, ['upper' + n, 'clav' + n], sub(el, sh), [0, 0, 1]);
+    ell(add(sh, mul(sub(el, sh), 0.33)), [0.052 * thick, 0.14, 0.046], 0.045, ['upper' + n, 'clav' + n], sub(el, sh), [0, 0, 1]);
     // elbow: knob plus a backward olecranon spike
     const back = norm(cross(cross(sub(el, sh), [0, 0, 1]), sub(el, sh))); // roughly +Z
     ball(add(el, mul(back, 0.012)), 0.036, 0.025, ['upper' + n, 'fore' + n], 'joint');
@@ -209,11 +209,11 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
     // forearm: two bones (radius/ulna) twisting around each other
     const fd = norm(sub(wr, el));
     const fx = norm(cross(fd, [0, 0, 1]));
-    cone(add(el, mul(fx, 0.026)), add(wr, mul(fx, -0.006)), 0.028 * thick, 0.016, 0.022, ['upper' + n, 'fore' + n, 'hand' + n]);
+    cone(add(el, mul(fx, 0.026)), add(wr, mul(fx, -0.006)), 0.036 * thick, 0.023, 0.026, ['upper' + n, 'fore' + n, 'hand' + n]);
     // interosseous web: the forearm is a flat bony blade
-    ell(add(el, mul(fd, 0.33)), [0.04, 0.3, 0.011], 0.02, ['fore' + n, 'upper' + n, 'hand' + n], fd, [0, 0, 1]);
-    ell(add(el, mul(fd, 0.16)), [0.034 * thick, 0.13, 0.03], 0.035, ['fore' + n, 'upper' + n], fd, [0, 0, 1]);
-    cone(add(el, mul(fx, -0.026)), add(wr, mul(fx, 0.008)), 0.022 * thick, 0.019, 0.022, ['upper' + n, 'fore' + n, 'hand' + n]);
+    ell(add(el, mul(fd, 0.33)), [0.046, 0.3, 0.022], 0.025, ['fore' + n, 'upper' + n, 'hand' + n], fd, [0, 0, 1]);
+    ell(add(el, mul(fd, 0.16)), [0.044 * thick, 0.14, 0.04], 0.04, ['fore' + n, 'upper' + n], fd, [0, 0, 1]);
+    cone(add(el, mul(fx, -0.026)), add(wr, mul(fx, 0.008)), 0.03 * thick, 0.025, 0.026, ['upper' + n, 'fore' + n, 'hand' + n]);
     ball(wr, 0.026, 0.02, ['fore' + n, 'hand' + n], 'joint');
     // hand: metacarpal ridges to each finger
     for (let j = 0; j < 3; j++) {
@@ -231,11 +231,11 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
   for (const s of SIDES) {
     const n = sideName(s);
     const hip = bp('thigh' + n), knee = bp('shin' + n), ank = bp('foot' + n), bl = bp('toe' + n), tt = bt('toe' + n);
-    cone(add(hip, [-s * 0.02, 0.02, 0]), knee, 0.07, 0.038, 0.05, ['pelvis', 'thigh' + n, 'shin' + n]);
+    cone(add(hip, [-s * 0.02, 0.02, 0]), knee, 0.08, 0.046, 0.05, ['pelvis', 'thigh' + n, 'shin' + n]);
     // hamstring cord behind the thigh
     cone(add(hip, [0, -0.08, 0.05]), add(knee, [0, 0.03, 0.035]), 0.02, 0.012, 0.03, ['thigh' + n, 'shin' + n]);
     ball(add(knee, [0, 0.01, -0.03]), 0.037, 0.025, ['thigh' + n, 'shin' + n], 'joint');
-    cone(knee, ank, 0.036, 0.022, 0.03, ['thigh' + n, 'shin' + n, 'foot' + n]);
+    cone(knee, ank, 0.044, 0.028, 0.03, ['thigh' + n, 'shin' + n, 'foot' + n]);
     cone(add(knee, [0, -0.03, -0.03]), add(ank, [0, 0.06, -0.02]), 0.012, 0.008, 0.015, ['shin' + n, 'thigh' + n]); // tibia crest
     ell(add(knee, [0, -0.11, 0.035]), [0.025, 0.07, 0.025], 0.03, ['shin' + n]); // wasted calf
     ball(ank, 0.03, 0.02, ['shin' + n, 'foot' + n], 'joint');
@@ -260,7 +260,7 @@ export function buildAnatomy(rig: Rig, minRadius: number): Anatomy {
       const m = smoothstep(-0.95, -0.7, qy) * (1 - smoothstep(0.45, 0.7, qy)) * (1 - smoothstep(0.35, 0.8, qz) * (1 - smoothstep(0.2, 0.45, Math.abs(qx))));
       const g = ribGroove(p);
       const slit = slitMask(qx, qy, qz);
-      dd += m * (0.009 * g + slit * 0.014 * g);
+      dd += m * (0.0035 * g + slit * 0.008 * g); // shallow: deep grooves lit by the flash read as bare ribs
     }
     return dd;
   };
@@ -316,9 +316,9 @@ export function buildCreatureGeometry(quality: Quality): CreatureGeometry {
   const ribC: V3 = [0, 1.645, 0.015], ribR: V3 = [0.16, 0.245, 0.125];
   const joints: { c: V3; r: number; s: number }[] = [];
   for (const b of bones) {
-    if (/^(fore|shin|foot|hand)/.test(b.name)) joints.push({ c: b.pos, r: 0.045, s: 0.8 });
-    if (/^f\d[ab]/.test(b.name)) joints.push({ c: b.pos, r: 0.02, s: 0.6 });
-    if (/^shin/.test(b.name)) joints.push({ c: add(b.pos, [0, 0.01, -0.035]), r: 0.04, s: 1 });
+    if (/^(fore|shin|foot|hand)/.test(b.name)) joints.push({ c: b.pos, r: 0.045, s: 0.35 });
+    if (/^f\d[ab]/.test(b.name)) joints.push({ c: b.pos, r: 0.02, s: 0.3 });
+    if (/^shin/.test(b.name)) joints.push({ c: add(b.pos, [0, 0.01, -0.035]), r: 0.04, s: 0.45 });
   }
   const p: V3 = [0, 0, 0];
   const w = new Float64Array(bones.length);
@@ -368,7 +368,7 @@ export function buildCreatureGeometry(quality: Quality): CreatureGeometry {
     let slit = 0;
     if (e > 0.75 && e < 1.35) {
       const g = ribGroove(p);
-      pale = Math.max(pale, 0.35 * (1 - g) * smoothstep(-0.9, -0.5, qy) * (1 - smoothstep(0.3, 0.6, qy)) * (1 - smoothstep(0.2, 0.6, qz)));
+      pale = Math.max(pale, 0.08 * (1 - g) * smoothstep(-0.9, -0.5, qy) * (1 - smoothstep(0.3, 0.6, qy)) * (1 - smoothstep(0.2, 0.6, qz)));
       slit = slitMask(qx, qy, qz) * smoothstep(0.25, 0.85, g);
     }
     membrane[i] = slit;
@@ -392,11 +392,11 @@ export function buildCreatureGeometry(quality: Quality): CreatureGeometry {
     ao = clamp(1 - ao * 9, 0.15, 1);
     const blot = 0.5 + 0.5 * fbm(p[0] * 9, p[1] * 9, p[2] * 9, 3, 77);
     // linear albedo: oil-black (~0.5 %), stretched pale skin over bone (~4 %)
-    const base = 0.0012 + 0.0016 * blot;
+    const base = 0.004 + 0.004 * blot; // ~0.6 %: black, but a black that takes a sheen
     let rr = base + (0.03 - base) * pale, gg = base + (0.026 - base) * pale, bb = base * 1.15 + (0.026 - base) * pale;
     // dish membrane: a dim, bruised grey that reads as an empty pale face in a flash
     const dv = dishIn * (1 - 0.75 * vein);
-    rr = rr + (0.034 - rr) * dv; gg = gg + (0.027 - gg) * dv; bb = bb + (0.027 - bb) * dv;
+    rr = rr + (0.075 - rr) * dv; gg = gg + (0.068 - gg) * dv; bb = bb + (0.066 - bb) * dv;
     const dark = Math.max(apertureDark, slit * 0.85);
     rr *= ao * (1 - dark); gg *= ao * (1 - dark); bb *= ao * (1 - dark);
     color[i * 3] = rr; color[i * 3 + 1] = gg; color[i * 3 + 2] = bb;

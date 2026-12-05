@@ -29,7 +29,9 @@ const TABLE: Record<Posture, Params> = {
   listenTall: P({ hipH: 1.06, pitchP: 0.04, pitchS: 0.12, curl: 0.12, armPlant: 0, raise: 0, reach: 0, shrug: 0.65, footSpread: 0.17, handSpread: 0.45, handFwd: 0.3, headPitch: 0.08, heel: 1.2, kneeSplay: 0.2, elbowUp: 0, headRoll: 0.34, neckFwd: 0.05 }),
   listening: P({ hipH: 0.56, pitchP: 0.72, pitchS: 0.3, curl: 0.3, armPlant: 1, raise: 0, reach: 0, shrug: 0.8, footSpread: 0.26, handSpread: 0.44, handFwd: 0.34, headPitch: 0.12, heel: 1.15, kneeSplay: 0.8, elbowUp: 1, headRoll: 0.38, neckFwd: 0.1 }),
   windup: P({ hipH: 1.1, pitchP: -0.06, pitchS: -0.22, curl: -0.15, armPlant: 0, raise: 1, reach: 0, shrug: 0.25, footSpread: 0.22, handSpread: 0.45, handFwd: 0, headPitch: -0.45, heel: 1.25, kneeSplay: 0.3, elbowUp: 0, headRoll: 0, neckFwd: 0.35 }),
-  lunge: P({ hipH: 0.74, pitchP: 0.75, pitchS: 0.3, curl: 0.15, armPlant: 0, raise: 0, reach: 1, shrug: 0.35, footSpread: 0.25, handSpread: 0.45, handFwd: 0, headPitch: -0.15, heel: 1.0, kneeSplay: 0.4, elbowUp: 0, headRoll: 0, neckFwd: 0.5 }),
+  // charging: low and long, the dish thrust forward at the prey (head pitched back up against the body's dive), both
+  // forelimbs reaching out ahead: in a single flash frame it is unmistakably coming AT you
+  lunge: P({ hipH: 0.66, pitchP: 0.85, pitchS: 0.35, curl: 0.05, armPlant: 0, raise: 0, reach: 1, shrug: 0.55, footSpread: 0.27, handSpread: 0.5, handFwd: 0, headPitch: 0.15, heel: 1.0, kneeSplay: 0.45, elbowUp: 0, headRoll: 0, neckFwd: 0.8 }),
   recoil: P({ hipH: 0.82, pitchP: 0.3, pitchS: 0.3, curl: 0.3, armPlant: 0, raise: 0, reach: 0, shrug: 0.5, footSpread: 0.26, handSpread: 0.45, handFwd: 0.2, headPitch: 0, heel: 0.9, kneeSplay: 0.5, elbowUp: 0, headRoll: 0, neckFwd: 0.2 }),
   dormant: P({ hipH: 0.93, pitchP: 0.3, pitchS: 1.0, curl: 1.0, armPlant: 0, raise: 0, reach: 0, shrug: 0.05, footSpread: 0.13, handSpread: 0.35, handFwd: 0.3, headPitch: -1.15, heel: 0.85, kneeSplay: 0.2, elbowUp: 0, headRoll: 0.2, neckFwd: 0.0 }),
 };

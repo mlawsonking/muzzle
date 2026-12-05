@@ -129,6 +129,7 @@ const MEM_FS = /* glsl */ `
 ${COMMON}
 uniform sampler2D uScene; uniform sampler2D uBloom; uniform sampler2D uHaze; uniform sampler2D uDepth;
 uniform float uExposure; uniform float uGain; uniform float uHazeOn; uniform float uBloomStr; uniform float uNear; uniform float uFar;
+uniform sampler2D uMask; uniform float uMaskOn; uniform vec2 uMaskTexel;
 varying vec2 vUv;
 float linDepth(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
 vec3 burnAt(vec2 uv) {
@@ -139,9 +140,28 @@ vec3 burnAt(vec2 uv) {
   // against a lit wall remains a clear hole in the memory
   return pow(disp, vec3(1.35)) * (0.6 + 0.9 * smoothstep(0.05, 0.7, luma(disp))) * uGain;
 }
+// The hunter is burned in on purpose, harder than the rest of the frame: a solid black figure, its dish a pale
+// concave shape, and a thin pale fringe just outside its outline (the retina's edge contrast), so "where it WAS"
+// stays a legible shape in the memory for seconds (r = body coverage, g = lit dish, from the creature mask).
+vec3 creatureBurn(vec3 c, vec2 uv) {
+  if (uMaskOn < 0.5) return c;
+  vec4 m = texture2D(uMask, uv);
+  float around = 0.0;
+  for (int k = 0; k < 8; k++) {
+    float an = float(k) * 0.7854;
+    vec2 o = vec2(cos(an), sin(an));
+    around = max(around, texture2D(uMask, uv + o * uMaskTexel * 2.5).r);
+    around = max(around, texture2D(uMask, uv + o * uMaskTexel * 5.0).r * 0.6);
+  }
+  float fringe = around * (1.0 - m.r);
+  c *= 1.0 - 0.94 * m.r;
+  c += vec3(0.12, 0.13, 0.14) * fringe * uGain;
+  c = max(c, vec3(0.62, 0.68, 0.74) * m.g * uGain);
+  return c;
+}
 void main() {
   float d = texture2D(uDepth, vUv).r;
-  if (d >= 0.045) { gl_FragColor = vec4(burnAt(vUv), linDepth(d)); return; }
+  if (d >= 0.045) { gl_FragColor = vec4(creatureBurn(burnAt(vUv), vUv), linDepth(d)); return; }
   vec3 acc = vec3(0.0); float zacc = 0.0, wsum = 0.0;
   for (int k = 0; k < 12; k++) {
     float an = float(k) * 0.5236 + 0.26;
@@ -158,13 +178,43 @@ void main() {
   gl_FragColor = wsum > 0.0 ? vec4(acc / wsum * 0.8, zacc / wsum) : vec4(0.0, 0.0, 0.0, uFar);
 }`;
 
+// creature mask for the memory capture: the skinned hunter, depth-tested against the flash frame's depth.
+// r = 1 on the body; g = how much of the dish lining faces the eye (its concave interior)
+const MASK_VS = /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
+attribute float aRetro;
+varying float vRetro; varying vec3 vN; varying vec3 vV;
+void main() {
+  #include <skinbase_vertex>
+  #include <beginnormal_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+  vRetro = aRetro;
+  vN = normalize(normalMatrix * objectNormal);
+  vV = -mvPosition.xyz;
+}`;
+const MASK_FS = /* glsl */ `
+uniform sampler2D uDepth; uniform vec2 uRes;
+varying float vRetro; varying vec3 vN; varying vec3 vV;
+void main() {
+  float sd = texture2D(uDepth, gl_FragCoord.xy / uRes).r;
+  if (gl_FragCoord.z > sd + 0.0004) discard;
+  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  float facing = dot(n, normalize(vV));
+  float dish = vRetro * smoothstep(0.05, 0.45, facing);
+  gl_FragColor = vec4(1.0, dish, 0.0, 1.0);
+}`;
+
 // memory projection: a grid over the memory (one quad per cell, instanced); each vertex is the remembered
 // world point (memory uv + stored depth) seen from the CURRENT camera. Output: the memory uv, how much to
 // trust it (cells spanning a depth edge stretch into thin "curtains": low trust), coverage.
 const MEMPROJ_VS = /* glsl */ `
 attribute vec2 aCell;
 uniform sampler2D uMem; uniform vec2 uGrid; uniform vec2 uMemTan; uniform mat3 uMemToCur; uniform vec3 uMemToCurT; uniform mat4 uCurProj;
-varying vec2 vMuv; varying float vOk;
+varying vec3 vMuvW; varying float vOk;
 float zAt(vec2 m) { return max(textureLod(uMem, m, 0.0).a, 0.05); }
 void main() {
   vec2 c0 = aCell / uGrid, c1 = (aCell + 1.0) / uGrid;
@@ -174,12 +224,16 @@ void main() {
   vOk = 1.0 - smoothstep(1.12, 1.5, ratio);
   float z = zAt(m);
   vec3 pc = uMemToCur * vec3((m * 2.0 - 1.0) * uMemTan * z, -z) + uMemToCurT;
-  vMuv = m;
   gl_Position = uCurProj * vec4(pc, 1.0);
+  // screen-linear (not perspective-correct) interpolation of the memory uv inside a cell: with the camera where
+  // it was at the flash, every pixel maps back onto exactly itself. Perspective-correct interpolation across a
+  // cell that spans a depth edge (a thin limb in front of a wall) skewed the lookup by pixels and smeared the
+  // wall over the hunter in 8 px blocks, in the flash frame itself.
+  vMuvW = vec3(m * gl_Position.w, gl_Position.w);
 }`;
 const MEMPROJ_FS = /* glsl */ `
-varying vec2 vMuv; varying float vOk;
-void main() { gl_FragColor = vec4(vMuv, vOk, 1.0); }`;
+varying vec3 vMuvW; varying float vOk;
+void main() { gl_FragColor = vec4(vMuvW.xy / vMuvW.z, vOk, 1.0); }`;
 
 const COMPOSITE_FS = /* glsl */ `
 ${COMMON}
@@ -293,6 +347,8 @@ export class Post {
   private readonly hazeRT: THREE.WebGLRenderTarget;
   private readonly bloomRTs: THREE.WebGLRenderTarget[] = [];
   private readonly memRT: THREE.WebGLRenderTarget;
+  private readonly maskRT: THREE.WebGLRenderTarget;
+  private readonly maskMat: THREE.ShaderMaterial;
   /** per-pixel memory uv for the current view (projected grid of remembered points) */
   private readonly memProjRT: THREE.WebGLRenderTarget;
   private readonly memProjMat: THREE.ShaderMaterial;
@@ -320,6 +376,8 @@ export class Post {
     for (let i = 0; i < (quality === 'low' ? 4 : 6); i++) this.bloomRTs.push(new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false }));
     // rgb = burned frame, a = linear view depth (metres) of the remembered point
     this.memRT = new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: false });
+    this.maskRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
+    this.maskMat = new THREE.ShaderMaterial({ vertexShader: MASK_VS, fragmentShader: MASK_FS, side: THREE.DoubleSide, uniforms: { uDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } } });
     this.memProjRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
     const GX = 160, GY = 90;
     this.memGridGeo = new THREE.InstancedBufferGeometry();
@@ -345,7 +403,7 @@ export class Post {
     this.downMat = mk(DOWN_FS, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.upMat = mk(UP_FS, { uSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uWeight: { value: 1 } }, THREE.AdditiveBlending);
     const tm = { uTonemap: { value: 0 } };
-    this.memMat = mk(MEM_FS, { ...tm, uDepth: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uExposure: { value: 1 }, uGain: { value: 1 }, uHazeOn: { value: 0 }, uBloomStr: { value: 0 }, uNear: { value: 0.03 }, uFar: { value: 120 } });
+    this.memMat = mk(MEM_FS, { ...tm, uDepth: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uExposure: { value: 1 }, uGain: { value: 1 }, uHazeOn: { value: 0 }, uBloomStr: { value: 0 }, uNear: { value: 0.03 }, uFar: { value: 120 }, uMask: { value: null }, uMaskOn: { value: 0 }, uMaskTexel: { value: new THREE.Vector2() } });
     this.compMat = mk(COMPOSITE_FS, {
       ...tm, uDepthC: { value: null }, uScene: { value: null }, uBloom: { value: null }, uHaze: { value: null }, uMem: { value: null }, uDirt: { value: dirt },
       uExposure: { value: 1 }, uBloomStr: { value: 0 }, uDirtStr: { value: 0 }, uCA: { value: 0 }, uHazeOn: { value: 0 },
@@ -368,6 +426,9 @@ export class Post {
     this.hazeRT.setSize(hw, hh);
     this.bloomRTs.forEach((rt, i) => rt.setSize(Math.max(1, sw >> (i + 1)), Math.max(1, sh >> (i + 1))));
     this.memRT.setSize(hw, hh);
+    this.maskRT.setSize(hw, hh);
+    this.memMat.uniforms.uMaskTexel!.value.set(1 / hw, 1 / hh);
+    this.maskMat.uniforms.uRes!.value.set(hw, hh);
     this.memProjRT.setSize(hw, hh);
     this.compMat.uniforms.uMemTexel!.value.set(1 / hw, 1 / hh);
     this.compMat.uniforms.uRes!.value.set(w, h);
@@ -415,14 +476,34 @@ export class Post {
   }
 
   /** burn the current (flash) frame and its depth into the memory; it is not touched again until the next flash */
-  capture(r: THREE.WebGLRenderer, o: { exposure: number; gain: number; hazeOn: boolean; bloomStr: number; near: number; far: number }): void {
+  capture(r: THREE.WebGLRenderer, o: { exposure: number; gain: number; hazeOn: boolean; bloomStr: number; near: number; far: number; creature?: { root: THREE.Object3D; camera: THREE.Camera } | null }): void {
     const u = this.memMat.uniforms;
+    u.uMaskOn!.value = o.creature ? this.renderMask(r, o.creature.root, o.creature.camera) : 0;
+    u.uMask!.value = this.maskRT.texture;
     u.uScene!.value = this.sceneRT.texture;
     u.uBloom!.value = this.bloomValid ? this.bloomRTs[0]!.texture : this.blackTex;
     u.uHaze!.value = this.hazeRT.texture; u.uHazeOn!.value = o.hazeOn ? 1 : 0; u.uDepth!.value = this.sceneRT.depthTexture;
     u.uExposure!.value = o.exposure; u.uGain!.value = o.gain; u.uBloomStr!.value = o.bloomStr;
     u.uNear!.value = o.near; u.uFar!.value = o.far;
     this.pass(r, this.memMat, this.memRT);
+  }
+  /** the hunter alone, with the mask material, depth-tested against the scene: 1 if anything was drawn */
+  private renderMask(r: THREE.WebGLRenderer, root: THREE.Object3D, cam: THREE.Camera): number {
+    this.maskMat.uniforms.uDepth!.value = this.sceneRT.depthTexture;
+    const saved: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { saved.push([m, m.material]); m.material = this.maskMat; } });
+    if (!saved.length) return 0;
+    const parent = root.parent; // render it in place (its world matrix), then put it back
+    r.setRenderTarget(this.maskRT);
+    r.setClearColor(0x000000, 0);
+    r.clear(true, true, false);
+    const vis = root.visible; root.visible = true;
+    r.render(root, cam);
+    root.visible = vis;
+    r.setClearColor(0x000000, 1);
+    for (const [m, mat] of saved) m.material = mat;
+    void parent;
+    return 1;
   }
   clearMemory(r: THREE.WebGLRenderer): void {
     r.setRenderTarget(this.memRT); r.setClearColor(0x000000, 1); r.clear(true, false, false);
@@ -469,7 +550,7 @@ export class Post {
   dispose(): void {
     this.sceneRT.dispose(); this.hazeRT.dispose();
     for (const b of this.bloomRTs) b.dispose();
-    this.memRT.dispose(); this.memProjRT.dispose(); this.memProjMat.dispose(); this.memGridGeo.dispose();
+    this.memRT.dispose(); this.maskRT.dispose(); this.maskMat.dispose(); this.memProjRT.dispose(); this.memProjMat.dispose(); this.memGridGeo.dispose();
     for (const m of [this.hazeMat, this.preMat, this.downMat, this.upMat, this.memMat, this.compMat]) m.dispose();
     this.quad.dispose(); this.blackTex.dispose(); this.dirt.dispose();
   }

@@ -12,7 +12,13 @@ import { h } from './dom';
 const ARC_R = 7;
 const ARC_LEN = 2 * Math.PI * ARC_R;
 
-interface Line { text: string; dur: number; start: number }
+interface Line { text: string; dur: number; start: number; beat?: boolean }
+
+/** 'Relay B (Machine Hall)', 2, 3 -> 'RELAY B RESTORED · 2 OF 3' */
+export function relayRestoredLine(label: string, done: number, total: number): string {
+  const letter = /Relay\s+([A-Z])/i.exec(label)?.[1]?.toUpperCase();
+  return `${letter ? `RELAY ${letter}` : 'RELAY'} RESTORED · ${done} OF ${total}`;
+}
 
 const seenHints = (): HintId[] => { const m = loadMeta(); return HINT_IDS.filter((id) => m.hints[id]); };
 
@@ -29,6 +35,7 @@ export class Hud {
   private objLines: Line[] = [];
   private objShown = '';
   private objDim = false;
+  private objBeat = false;
   private teachShown = '';
   private introShown = false;
   /** sim time until which the lift countdown is drawn at full (not dim) strength */
@@ -82,9 +89,9 @@ export class Hud {
   }
 
   /** queue an objective line; lines play one after another, the queue never grows past three */
-  private say(text: string, seconds: number): void {
+  private say(text: string, seconds: number, beat = false): void {
     if (this.objLines.length >= 3) this.objLines.splice(1, 1);
-    this.objLines.push({ text, dur: seconds, start: -1 });
+    this.objLines.push({ text, dur: seconds, start: -1, beat });
   }
 
   update(world: World, events: readonly SimEvent[]): void {
@@ -96,9 +103,12 @@ export class Hud {
     if (!this.introShown && now > 3.5) { this.introShown = true; this.say('Three relays. Then the lift.', 5); }
     for (const e of events) {
       if (e.type === 'relay' && e.state === 'thrown') {
+        // the beat that says "that worked": which relay, how many of how many; then where to go
         const done = world.relays.filter((r) => r.thrown).length;
-        this.say(`Relay ${done} of ${total}`, 4);
-        if (done === total) this.say('Power is on. Call the lift', 6);
+        const def = world.level.def.relays.find((r) => r.id === e.relayId);
+        this.objLines = [];
+        this.say(relayRestoredLine(def?.label ?? '', done, total), 4, true);
+        if (done === total) { this.say('POWER RESTORED · CALL THE LIFT', 5, true); this.say('The lift is under the white light', 4); }
       } else if (e.type === 'lift' && e.phase === 'denied') {
         const left = total - world.relays.filter((r) => r.thrown).length;
         this.say(`No power. ${left} relay${left === 1 ? '' : 's'} left.`, 3.5);
@@ -112,6 +122,7 @@ export class Hud {
     }
     let objText = '';
     let dim = false;
+    let beat = false;
     if (world.lift.phase === 'moving' || world.lift.phase === 'open') {
       // once called, the countdown stays up (dim) for the whole wait; full strength at the call, at 30 and 20,
       // for the last 10 s and briefly after a resume. Then "Board", which stays too.
@@ -125,9 +136,17 @@ export class Hud {
       // 1 s of darkness between lines so each one reads as new
       while (cur && now - cur.start >= cur.dur) { this.objLines.shift(); cur = this.objLines[0]; if (cur) cur.start = now + 1; }
       objText = cur && now >= cur.start ? cur.text : '';
+      beat = !!(objText && cur?.beat);
     }
     this.setText(this.objective, objText, 'objShown');
     if (dim !== this.objDim) { this.objDim = dim; this.objective.classList.toggle('dim', dim); }
+    // a relay restored is the one beat that is allowed to be a little larger and brighter (still small, still text)
+    if (beat !== this.objBeat) {
+      this.objBeat = beat;
+      if (beat) { this.objective.style.fontSize = '15px'; this.objective.style.color = 'rgba(228, 222, 206, 0.95)'; }
+      else if (objText) { this.objective.style.fontSize = ''; this.objective.style.color = ''; }
+      else this.objBeat = true; // keep the beat's look while it fades out
+    }
 
     // ---- onboarding
     this.setText(this.teach, this.coach.update(world, events), 'teachShown');

@@ -56,7 +56,8 @@ export const HINTS: readonly HintDef[] = [
   },
   {
     key: 'brief2', flag: 'brief', min: 5.5, max: 5.5, prio: 44,
-    text: () => 'Throw all three to power the lift. The plan is on the wall beside you.',
+    // the owner walked past the relay rooms: say what their doors look like (the plan is in the pre-descent brief)
+    text: () => 'Throw all three to power the lift. Relay doors: two amber lights, a yellow letter.',
     want: (_w, _f, c) => c.wasShown('brief1') && !c.isSeen('brief'),
   },
   {

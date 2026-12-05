@@ -228,7 +228,7 @@ async function focusInfo(page) {
       await page.evaluate(() => { const m = window.__muzzle; window.__drive.run(80); m.setInput({}); m.step(1); });
       await page.waitForTimeout(1600);
       const obj = await page.evaluate(() => document.querySelector('#ui .objective.on')?.textContent || '');
-      check(/Relay 1 of 3|Three relays/.test(obj), `objective line shown ("${obj}")`);
+      check(/RELAY [A-C] RESTORED · 1 OF 3|Three relays/.test(obj), `objective line shown ("${obj}")`);
       await shot(page, 'hud-objective');
       // door prompt
       const doorOk = await page.evaluate(() => {

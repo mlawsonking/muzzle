@@ -107,6 +107,7 @@ class Buckets {
 }
 
 export interface RoomView { id: string; rect: Rect; group: THREE.Group; ceiling: number; kind: RoomDef['kind'] }
+export interface RelayPanelView { id: string; roomId: string; contact: THREE.Vector3; normal: THREE.Vector3 }
 export interface LedView { roomId: string; pos: THREE.Vector3; color: THREE.Color; period: number; bead: THREE.MeshBasicMaterial; halo: THREE.Sprite; phase: number; level: number }
 export interface LevelView {
   root: THREE.Group;
@@ -117,6 +118,8 @@ export interface LevelView {
   floorMeshes: THREE.Object3D[];
   /** door frames + leaves, one group per doorway (visible if either room is) */
   doorGroups: { a: string; b: string; index: number; group: THREE.Group }[];
+  /** relay panels: the lever's contact point (where the arc jumps) and the panel's outward normal (into the room) */
+  relays: RelayPanelView[];
   update(world: World, time: number): void;
   dispose(): void;
 }
@@ -385,7 +388,9 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   }
 
   // ------------------------------------------------------------------ relays (animated parts kept separate)
-  const relayViews = new Map<string, { lever: THREE.Object3D; lamp: THREE.MeshBasicMaterial; halo: THREE.Sprite; led: LedView }>();
+  const doorGroupsPending: { index: number; obj: THREE.Object3D }[] = [];
+  const relayViews = new Map<string, { lever: THREE.Object3D; lamp: THREE.MeshBasicMaterial; halo: THREE.Sprite; led: LedView; row: THREE.MeshBasicMaterial[]; preArc: THREE.Sprite; spill: { mat: THREE.MeshBasicMaterial; index: number }[] }>();
+  const relayPanels: RelayPanelView[] = [];
   const leds: LedView[] = [];
   const mkHalo = (color: THREE.Color, size: number): THREE.Sprite => {
     const m = new THREE.SpriteMaterial({ map: haloTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false });
@@ -431,8 +436,49 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     halo.layers.enable(SELF_LIT_LAYER);
     const led: LedView = { roomId: rd.roomId, pos: lamp.position.clone().add(new THREE.Vector3(f.x * 0.1, 0, f.z * 0.1)), color: new THREE.Color(0xff2000), period: 0, bead: lampMat, halo, phase: 0, level: 1 };
     leds.push(led);
-    relayViews.set(rd.id, { lever: leverArm, lamp: lampMat, halo, led });
+    // a row of five small status lamps under the main lamp: dark until the relay is thrown, then they come on
+    // one after another (green), so the panel visibly reports "restored"
+    const row: THREE.MeshBasicMaterial[] = [];
+    const rx = f.z, rz = -f.x; // along the panel face (panel-right)
+    for (let k = 0; k < 5; k++) {
+      const m = new THREE.MeshBasicMaterial({ color: 0x050505, toneMapped: false }); disposables.push(m);
+      const b2 = new THREE.Mesh(beadGeo, m); b2.scale.setScalar(1.25);
+      const o = (k - 2) * 0.07 - 0.05;
+      b2.position.set(cx + f.x * 0.115 + rx * o, 1.05, cz + f.z * 0.115 + rz * o);
+      b2.layers.enable(SELF_LIT_LAYER);
+      roomGroups.get(rd.roomId)!.add(b2);
+      row.push(m);
+    }
+    b.add('metalDark', place(boxGeo(0.4, 0.06, 0.02, 0), cx + f.x * 0.11 - rx * 0.05, 1.05, cz + f.z * 0.11 - rz * 0.05, 0, yaw));
+    // the contacts behind the lever: small blue pre-arcs while it is being pulled
+    const contact = new THREE.Vector3(cx + f.x * 0.13, 1.25, cz + f.z * 0.13);
+    const preArc = mkHalo(new THREE.Color(0), 0.09); preArc.position.copy(contact).addScaledVector(new THREE.Vector3(f.x, 0, f.z), 0.02);
+    preArc.layers.enable(SELF_LIT_LAYER);
+    roomGroups.get(rd.roomId)!.add(preArc);
+    relayPanels.push({ id: rd.id, roomId: rd.roomId, contact, normal: new THREE.Vector3(f.x, 0, f.z) });
+    // the blinking red lamp spills a faint red glow onto the floor at each threshold into this room (when the door is
+    // open), so an open relay-room doorway reads from the corridor; gone once the relay is thrown
+    const spill: { mat: THREE.MeshBasicMaterial; index: number }[] = [];
+    for (const fr of level.doorFrames) {
+      const dw = def.doorways[fr.index]!;
+      if (dw.a !== rd.roomId && dw.b !== rd.roomId) continue;
+      const sgn = dw.b === rd.roomId ? 1 : -1; // frame normal points a -> b
+      const ox = fr.normal.x * sgn, oz = fr.normal.z * sgn;
+      const wdt = Math.hypot(fr.b.x - fr.a.x, fr.b.z - fr.a.z);
+      const m = new THREE.MeshBasicMaterial({ map: haloTex, color: 0x000000, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+      disposables.push(m);
+      const gq = new THREE.PlaneGeometry(1, 1); gq.rotateX(-Math.PI / 2); disposables.push(gq);
+      const q = new THREE.Mesh(gq, m);
+      const along = Math.abs(fr.normal.x) > 0.5; // opening runs along z
+      q.scale.set(along ? 2.2 : wdt + 1.2, 1, along ? wdt + 1.2 : 2.2);
+      q.position.set((fr.a.x + fr.b.x) / 2 + ox * 0.35, 0.012, (fr.a.z + fr.b.z) / 2 + oz * 0.35);
+      q.renderOrder = 4;
+      doorGroupsPending.push({ index: fr.index, obj: q });
+      spill.push({ mat: m, index: fr.index });
+    }
+    relayViews.set(rd.id, { lever: leverArm, lamp: lampMat, halo, led, row, preArc, spill });
   }
+  for (const p of doorGroupsPending) doorGroups.find((d) => d.index === p.index)?.group.add(p.obj);
   // lift status lamp
   const liftLampMat = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false }); disposables.push(liftLampMat);
   const liftLamp = new THREE.Mesh(beadGeo, liftLampMat); liftLamp.scale.setScalar(1.8);
@@ -493,7 +539,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
 
   const DOOR_SWING = (Math.PI / 2) * 0.95;
   return {
-    root, rooms, leds, floorMeshes, doorGroups,
+    root, rooms, leds, floorMeshes, doorGroups, relays: relayPanels,
     update(world: World, time: number): void {
       for (const d of doorObjs) {
         const st = doorAt(world.doors, d.frame.index);
@@ -501,9 +547,12 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
         if (d.kind === 'swing') d.pivots[0]!.rotation.y = d.base[0]! + d.sign * smoothstep(0, 1, o) * DOOR_SWING;
         else d.pivots.forEach((leaf) => { leaf.position.x = -smoothstep(0, 1, o) * (d.width / 2 - 0.05); });
       }
-      for (const rs of world.relays) {
-        const v = relayViews.get(rs.id);
+      for (const rs0 of world.relays) {
+        const v = relayViews.get(rs0.id);
         if (!v) continue;
+        // the sim keeps the hold progress on the player (RelayState.progress only becomes 1 at the throw)
+        const it = world.player.interact;
+        const rs = { ...rs0, progress: rs0.thrown ? 1 : it.kind === 'relay' && it.targetId === rs0.id ? it.progress : rs0.progress };
         const t = rs.thrown ? 1 : rs.progress * 0.85;
         v.lever.rotation.x = 1.0 - t * 2.0; // up -> down
         let c: number, k: number;
@@ -514,6 +563,26 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
         v.lamp.color.setHex(c).multiplyScalar(k);
         (v.halo.material as THREE.SpriteMaterial).color.setHex(c).multiplyScalar(k * 0.25);
         v.led.color.setHex(c); v.led.level = k * 0.5;
+        // status row: each lamp comes on 0.18 s after the previous one, with a 0.12 s ramp (no blinking)
+        const since = rs.thrown ? world.time - rs.thrownAt : -1;
+        v.row.forEach((m, j) => {
+          const on = since < 0 ? 0 : smoothstep(0.25 + j * 0.18, 0.37 + j * 0.18, since);
+          m.color.setRGB(0.02 + on * 0.12, 0.02 + on * 0.9, 0.02 + on * 0.3);
+        });
+        // pre-arcs at the contacts while the lever is pulled: a small cold glow that grows with the pull and
+        // shimmers (two incommensurate sines; a tiny source, never a frame-level flash)
+        const pre = !rs.thrown && rs.progress > 0.05 ? rs.progress : 0;
+        const shimmer = 0.65 + 0.2 * Math.sin(time * 31.0) + 0.15 * Math.sin(time * 47.3 + 1.1);
+        (v.preArc.material as THREE.SpriteMaterial).color.setRGB(1.0 * pre * shimmer, 1.4 * pre * shimmer, 3.0 * pre * shimmer);
+        v.preArc.scale.setScalar(0.08 + 0.2 * pre);
+        // red spill at the thresholds: follows the lamp's slow blink, scaled by how far the door is open
+        for (const sp of v.spill) {
+          const fr = level.doorFrames[sp.index]!;
+          const st = fr.hasDoor ? doorAt(world.doors, sp.index) : null;
+          const open = fr.hasDoor ? (st ? smoothstep(0.05, 0.6, st.openAmount) : 0) : 1;
+          const lvl = rs.thrown ? 0 : (rs.progress > 0 ? 0.35 : k / 1.72) * open;
+          sp.mat.color.setRGB(0.16 * lvl, 0.012 * lvl, 0.004 * lvl);
+        }
       }
       // lift panel lamp
       const lp = world.lift.phase;
@@ -1125,8 +1194,37 @@ function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
         const x = d.normalAxis === 'z' ? d.at.x - (d.width / 2 + 0.35) : d.at.x, z = d.normalAxis === 'x' ? d.at.z - (d.width / 2 + 0.35) : d.at.z;
         if (wallAt(outside, x, z, nx, nz, 0.2)) decals(outside).wall(x, 1.3, z, nx, nz, 0.3, 0.3, reg);
       }
+      // a big stencilled letter beside the door, chest height: hazard yellow with a black letter, the one shape on
+      // that wall that reads in a single flash from 15 m ("this is relay A")
+      const big = atlas.add('bigletter:' + L, 256, 320, (g, w, h) => paintRelayLetter(g, w, h, L));
+      const BW = 0.62, BH = 0.78, y0 = 0.62, y1 = y0 + BH;
+      let placedBig = false;
+      for (const extra of [0, 0.5, 1.0]) for (const side of [1, -1]) {
+        if (placedBig) break;
+        const off = d.width / 2 + 0.2 + BW / 2 + extra;
+        const x = d.normalAxis === 'z' ? d.at.x + side * off : d.at.x, z = d.normalAxis === 'x' ? d.at.z + side * off : d.at.z;
+        if (!wallAt(outside, x, z, nx, nz, BW / 2 + 0.05)) continue;
+        if (!claim(outside, x, z, nx, nz, BW, y0, y1)) continue;
+        decals(outside).wall(x, (y0 + y1) / 2, z, nx, nz, BW, BH, big);
+        placedBig = true;
+      }
     }
   }
+}
+
+function paintRelayLetter(g: CanvasRenderingContext2D, w: number, h: number, letter: string): void {
+  // worn hazard-yellow board, black border band, huge black stencil letter, a small bolt and RELAY underneath
+  g.fillStyle = '#d2a41c'; g.fillRect(0, 0, w, h);
+  const r = rng(hashStr('bl' + letter));
+  g.fillStyle = 'rgba(40,30,10,0.35)';
+  for (let k = 0; k < 140; k++) g.fillRect(r() * w, r() * h, 2 + r() * 14, 1 + r() * 5);
+  g.strokeStyle = '#121212'; g.lineWidth = w * 0.05; g.strokeRect(w * 0.04, h * 0.03, w * 0.92, h * 0.94);
+  g.fillStyle = '#121212';
+  g.font = `700 ${h * 0.68}px "DIN Condensed","Arial Narrow",Impact,sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(letter, w * 0.5, h * 0.44);
+  g.font = `700 ${h * 0.12}px "DIN Condensed","Arial Narrow",Impact,sans-serif`;
+  g.fillText('RELAY', w * 0.5, h * 0.86);
 }
 
 function paintRelayGlyph(g: CanvasRenderingContext2D, w: number, h: number, letter: string): void {

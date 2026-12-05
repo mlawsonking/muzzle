@@ -27,6 +27,7 @@ const quality = arg('--quality', 'medium');
 const statsOnly = args.includes('--stats');
 const extraQ = arg('--extra', '');
 const prefix = arg('--prefix', '');
+const filterRe = arg('--filter', null) ? new RegExp(arg('--filter', null)) : null;
 
 function serve() {
   return new Promise((resolve) => {
@@ -279,6 +280,159 @@ const LOCATIONS = [
         }
         if (only === 'nav') fs.writeFileSync(path.join(OUT, prefix + 'nav-luma.json'), JSON.stringify(table, null, 1));
         console.log('  wrote nav-luma.json');
+      }
+      if (only === 'creature' || only === 'creature-mem') {
+        // the hunter's read: posed at 3 / 5 / 8 m from the player's eye in three rooms, in each gait it shows in play,
+        // flash frame (+ memory at +1 s and +3 s for a subset). The pose is drawn by the renderer's debug proxy at a
+        // fixed place (__muzzleRender.poseHunter) while the sim's hunter is parked far away: bullets never touch it.
+        console.log('creature read');
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        const ROOMS = [
+          { name: 'spine', x: 12.6, z: 27.5, yaw: -Math.PI / 2 },
+          { name: 'hall', x: 54.0, z: 25.3, yaw: 0 },
+          { name: 'lab', x: 20.8, z: 7.5, yaw: -Math.PI / 2 },
+        ];
+        const POSES = [
+          { name: 'roam', posture: 'upright', speed: 1.3, mode: 'roam', turn: 0.9 },
+          { name: 'stalk', posture: 'low', speed: 0.9, mode: 'stalk', turn: 0 },
+          { name: 'charge', posture: 'lunge', speed: 5.6, mode: 'charge', turn: 0 },
+          { name: 'windup', posture: 'windup', speed: 0.4, mode: 'charge', turn: 0 },
+        ];
+        const memSet = only === 'creature-mem';
+        for (const R of ROOMS) for (const P of POSES) for (const d of [3, 5, 8]) {
+          if (memSet && !(d === 5 && (P.name === 'stalk' || P.name === 'charge'))) continue;
+          if (filterRe && !filterRe.test(`${R.name}-${P.name}-${d}m`)) continue;
+          const f = { x: -Math.sin(R.yaw), z: -Math.cos(R.yaw) };
+          const hx = R.x + f.x * d, hz = R.z + f.z * d;
+          // facing the player (yaw convention: forwardOf(yaw) = (-sin, -cos)), turned by P.turn for the roaming one
+          const face = Math.atan2(-(R.x - hx), -(R.z - hz)) + P.turn;
+          await place(page, { x: R.x, z: R.z, yaw: R.yaw, pitch: 0.0, hunter: null });
+          // earlier shots' smoke would pile up in front of the camera (one shot per pose from the same spot): clear it
+          await page.evaluate((o) => { const m = window.__muzzle; m.world.player.weapon.mag = 12; window.__muzzleRender.fx.reset(); window.__muzzleRender.poseHunter = o; }, { x: hx, z: hz, facing: face, posture: P.posture, speed: P.speed, mode: P.mode });
+          for (let i = 0; i < 10; i++) { await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(6); }); await frames(page, 1); }
+          // memory on a clean slate: let any earlier afterimage die first
+          if (memSet) for (let i = 0; i < 5; i++) { await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(120); }); await frames(page, 1); }
+          // aimed the way a player aims: at its chest (~1.2 m), so the gun covers the body, not the head
+          await page.evaluate(({ R, p }) => { const m = window.__muzzle; m.look(R.yaw, p); m.pulse('fire'); m.step(1); }, { R, p: Math.atan2(1.2 - 1.62, d) });
+          const tag = `cr-${R.name}-${P.name}-${d}m`;
+          await shot(page, `${tag}-flash.png`);
+          if (memSet) {
+            await page.evaluate(() => { window.__muzzleRender.poseHunter = null; const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(59); });
+            await shot(page, `${tag}-mem1s.png`);
+            await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(120); });
+            await shot(page, `${tag}-mem3s.png`);
+          }
+          await page.evaluate(() => { window.__muzzleRender.poseHunter = null; });
+        }
+      }
+      if (only === 'relay') {
+        // throwing a relay: the lever held (pre-arcs), the arc frame, +0.5 s and +3 s (lamp row, HUD beat, the doorway
+        // markers turning pale green-white), seen by the thrower, from 3 m and from the doorway. Relay A, Hydrophone Lab.
+        console.log('relay throw');
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; });
+        const VIEWS = [
+          { name: 'thrower', at: null },
+          { name: '3m', at: { x: 28.6, z: 3.0, yaw: -Math.PI / 2 + 0.15, pitch: 0.02 } },
+          { name: 'door', at: { x: 26.0, z: 8.55, yaw: -0.83, pitch: 0.04 } },
+        ];
+        for (const V of VIEWS) {
+          await page.evaluate(() => { const m = window.__muzzle; m.game.restart(); m.stepPaused = true; m.setInput({}); });
+          await frames(page, 3);
+          // dark eyes: no flash in the last seconds, hunter far
+          await page.evaluate(() => { const m = window.__muzzle; const r = m.world.level.def.relays[0]; m.teleportHunter(68.5, 36); m.teleport(r.pos.x - Math.sin(r.facingYaw) * 0.8, r.pos.z - Math.cos(r.facingYaw) * 0.8, r.facingYaw + Math.PI); m.look(r.facingYaw + Math.PI, -0.12); m.step(1); m.setInput({ interact: true }); });
+          let prog = 0;
+          for (let n = 0; n < 20 && prog < 0.6; n++) { prog = await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(6); return m.world.player.interact.progress; }); await frames(page, 1); }
+          if (V.name === 'thrower') await shot(page, `relay-${V.name}-hold-${Math.round(prog * 100)}.png`);
+          // tick until thrown; then (for the other views) move the eye before the frame is drawn
+          for (let i = 0; i < 200; i++) {
+            const thrown = await page.evaluate((at) => { const m = window.__muzzle; m.step(1); const t = m.world.relays[0].thrown; if (t && at) { m.setInput({}); m.teleport(at.x, at.z, at.yaw); m.look(at.yaw, at.pitch); } return t; }, V.at);
+            if (thrown) break;
+          }
+          await page.evaluate(() => window.__muzzle.setInput({}));
+          await shot(page, `relay-${V.name}-arc.png`);
+          const arc = await page.evaluate(() => window.__muzzleRender.arc);
+          console.log(`  arc ${JSON.stringify(arc)}`);
+          await page.evaluate(() => { const m = window.__muzzle; m.step(30); });
+          await shot(page, `relay-${V.name}-0.5s.png`);
+          await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(150); });
+          await shot(page, `relay-${V.name}-3s.png`);
+        }
+        // photosensitivity: mean luma every tick around the arc (seen from 3 m), normal and reduced
+        for (const reduced of [false, true]) {
+          await page.evaluate((r) => { const m = window.__muzzle; m.game.restart(); m.stepPaused = true; const g = m.game; g.applySettings({ ...g.settings, reducedFlash: r }); m.setInput({}); }, reduced);
+          await frames(page, 2);
+          await page.evaluate(() => { const m = window.__muzzle; const r = m.world.level.def.relays[0]; m.teleportHunter(68.5, 36); m.teleport(r.pos.x - Math.sin(r.facingYaw) * 0.8, r.pos.z - Math.cos(r.facingYaw) * 0.8, r.facingYaw + Math.PI); m.look(r.facingYaw + Math.PI, -0.1); m.step(1); m.setInput({ interact: true }); m.step(110); });
+          await frames(page, 1);
+          const seq = [];
+          for (let i = 0; i < 40; i++) {
+            await page.evaluate(() => window.__muzzle.step(1));
+            await shot(page, 'seq-tmp.png');
+            seq.push((await lum(page, 'seq-tmp.png')).mean);
+          }
+          await page.evaluate(() => window.__muzzle.setInput({}));
+          const rises = seq.filter((v, i, a) => i > 0 && v - a[i - 1] > Math.max(2, 0.1 * a[i - 1])).length;
+          console.log(`  ${reduced ? 'reduced' : 'normal '} relay-arc mean luma per tick: ${seq.map((v) => v.toFixed(1)).join(' ')}`);
+          console.log(`  luminance rises: ${rises} (the arc itself is the only one allowed)`);
+        }
+        await page.evaluate(() => { const g = window.__muzzle.game; g.applySettings({ ...g.settings, reducedFlash: false }); });
+        fs.unlinkSync(path.join(OUT, prefix + 'seq-tmp.png'));
+      }
+      if (only === 'relaydoor') {
+        // the Machine Hall (Relay B) doorway from 15 m down the Spine: dark and flash, before and after it is thrown
+        console.log('relay door from the Spine');
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        const SP = [
+          { name: 'B-15m', x: 39.5, z: 27.9, yaw: -Math.PI / 2 + 0.22, pitch: 0.03 },
+          { name: 'B-25m', x: 29.5, z: 27.9, yaw: -Math.PI / 2 + 0.12, pitch: 0.03 },
+          { name: 'C-from-spine', x: 38.0, z: 27.0, yaw: -Math.PI / 2 - 0.18, pitch: 0.0 },
+          { name: 'A-from-ncorr-15m', x: 11.5, z: 10.3, yaw: -Math.PI / 2, pitch: 0.03 },
+        ];
+        for (const state of ['before', 'after']) {
+          await page.evaluate((st) => { const m = window.__muzzle; m.game.restart(); m.stepPaused = true; m.setInput({}); if (st === 'after') for (const r of m.world.relays) { r.thrown = true; r.thrownAt = m.world.time - 5; } }, state);
+          await frames(page, 2);
+          for (const L of SP) {
+            await place(page, { ...L, hunter: null });
+            await page.evaluate(() => { const m = window.__muzzle; m.world.player.weapon.mag = 12; window.__muzzleRender.fx.reset(); });
+            for (let i = 0; i < 6; i++) { await page.evaluate(() => { const m = window.__muzzle; m.teleportHunter(68.5, 36); m.step(120); }); await frames(page, 1); }
+            await shot(page, `door-${L.name}-${state}-dark.png`);
+            await page.evaluate(() => { const m = window.__muzzle; m.pulse('fire'); m.step(1); });
+            await shot(page, `door-${L.name}-${state}-flash.png`);
+          }
+        }
+      }
+      if (only === 'routes') {
+        // the way from the Lift Lobby to each relay: six points along the walking path, a flash looking along it
+        console.log('routes to the relays');
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        for (let ri = 0; ri < 3; ri++) {
+          const pts = await page.evaluate((ri) => {
+            const m = window.__muzzle, w = m.world, lv = w.level, r = lv.def.relays[ri];
+            const from = lv.def.playerSpawn, to = { x: r.pos.x + Math.sin(r.facingYaw) * -1.0, z: r.pos.z + Math.cos(r.facingYaw) * -1.0 };
+            const path = [{ x: from.x, z: from.z }, ...(lv.nav(0.3).findPath(from, to) || [])];
+            const seg = []; let total = 0;
+            for (let i = 1; i < path.length; i++) { const l = Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z); seg.push(l); total += l; }
+            const out = [];
+            for (let k = 0; k < 6; k++) {
+              let d = total * (0.04 + 0.9 * k / 5), i = 0;
+              while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+              const a = path[i], b = path[i + 1], t = Math.min(1, d / seg[i]);
+              const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+              // look 4 m further along the path
+              let dd = d + 4, j = i; while (j < seg.length - 1 && dd > seg[j]) { dd -= seg[j]; j++; }
+              const c = path[j], e = path[j + 1], u = Math.min(1, dd / seg[j]);
+              const lx = c.x + (e.x - c.x) * u, lz = c.z + (e.z - c.z) * u;
+              out.push({ x, z, yaw: Math.atan2(-(lx - x), -(lz - z)) });
+            }
+            return { label: r.label, total, out };
+          }, ri);
+          console.log(`  ${pts.label}: path ${pts.total.toFixed(1)} m`);
+          for (let k = 0; k < pts.out.length; k++) {
+            const P = pts.out[k];
+            await place(page, { x: P.x, z: P.z, yaw: P.yaw, pitch: 0.04, hunter: null });
+            await page.evaluate(() => { const m = window.__muzzle; m.world.player.weapon.mag = 12; window.__muzzleRender.fx.reset(); m.teleportHunter(68.5, 36); m.step(40); m.pulse('fire'); m.step(1); });
+            await shot(page, `route-${'ABC'[ri]}-${k + 1}.png`);
+          }
+        }
       }
       if (!only || only === 'smoke') {
         console.log('second shot through the first shot\'s smoke');
