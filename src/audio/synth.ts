@@ -410,46 +410,120 @@ const hunterBreath: Recipe = (sr, r) => {
   return fades(normalize(x, 0.9), sr, 0.01, 0.08);
 };
 
-/** near-field presence loop: low wet breathing, seamless */
+/**
+ * The constant presence (signature loop, body layer): a low wet throat drawing slow, irregular breaths through the
+ * dish. Two to four breaths in ~12 s with uneven gaps, so its rhythm is never a metronome. Dark at the bottom (throat
+ * resonance ~120-450 Hz) with enough air in the 1.5-3 kHz band to localise once the distance filter opens. Seamless.
+ */
 const hunterPresenceLoop: Recipe = (sr, r) => {
-  const dur = 6.5;
-  const x = alloc(sr, dur + 0.5);
-  let t = 0;
-  while (t < dur) { const b = hunterBreath(sr, r); mixAt(x, b, sr, t, r.range(0.6, 1)); t += b.length / sr + r.range(0.2, 0.9); }
-  return normalize(makeLoop(x, sr, 0.5), 0.9);
+  const dur = 12.5;
+  const x = alloc(sr, dur + 0.8);
+  let t = r.range(0.1, 0.4);
+  while (t < dur) {
+    const len = r.range(1.7, 2.9);
+    const split = len * r.range(0.38, 0.5);
+    const air = whiteNoise(r, Math.ceil(len * sr));
+    const f0 = r.range(24, 34);
+    const g = fry(sr, r, len, (tt) => (tt < split ? f0 + 8 * tt : f0 + 12 - 7 * (tt - split)), 0.22);
+    for (let i = 0; i < air.length; i++) air[i] = air[i]! * 0.42 + g[i]! * 3.2;
+    const y = resonate(air, sr, [[r.range(110, 135), 4, 1.2], [r.range(290, 340), 5, 0.9], [r.range(600, 700), 5, 0.45], [r.range(1500, 1800), 4, 0.22], [r.range(2500, 2900), 4, 0.14]]);
+    // wet: the throat catches and bubbles
+    for (let k = 0; k < r.int(4, 10); k++) {
+      const tt = r.range(0.05, len - 0.1), f = r.range(160, 480), d = r.range(0.008, 0.02);
+      addTone(y, sr, tt, d * 4, (u) => f * (1 + 0.9 * u / (d * 4)), (u) => r.range(0.12, 0.3) * Math.exp(-u / d));
+    }
+    envFn(y, sr, (tt) => (tt < split ? 0.2 + 0.55 * smoothstep(0, split, tt) : 0.2 + 0.8 * (1 - smoothstep(split, len, tt)) * Math.min(1, (tt - split) / 0.1 + 0.4)));
+    mixAt(x, y, sr, t, r.range(0.7, 1));
+    t += len + (r.next() < 0.25 ? r.range(0.6, 1.0) : r.range(0.1, 0.45));
+  }
+  // a continuous wet rattle and air under it all (the throat never quite closes): the presence never drops out on its
+  // own, so a silence always means it stopped to listen
+  const bed = fry(sr, r, dur + 0.8, (tt) => 19 + 3 * Math.sin(TAU * 0.13 * tt), 0.3);
+  const bedAir = whiteNoise(r, bed.length);
+  for (let i = 0; i < bed.length; i++) bed[i] = bed[i]! * 2.5 + bedAir[i]! * 0.25;
+  const bedY = resonate(bed, sr, [[r.range(110, 130), 5, 1], [r.range(300, 340), 6, 0.6], [r.range(1300, 1600), 3, 0.25], [r.range(2400, 2800), 3, 0.12]]);
+  envFn(bedY, sr, (tt) => 0.75 + 0.25 * Math.sin(TAU * 0.11 * tt + 1.3));
+  mixAt(x, bedY, sr, 0, 1.1);
+  return normalize(makeLoop(x, sr, 0.6), 0.9);
 };
 
 /**
- * The charge shriek (telegraph). The clicks accelerate until they fuse into a tone: a
- * mechanical, voiced roar that is "the click, but wrong". 1.3 s, crescendo then a hard stop.
+ * The presence's near layer: the detail you only hear close: saliva and lip ticks, the skin of the dish shifting,
+ * small cracks in the joints, the dish faintly singing with the airflow. Irregular clusters, seamless (~9 s).
+ */
+const hunterPresenceDetail: Recipe = (sr, r) => {
+  const dur = 9.3;
+  const x = alloc(sr, dur + 0.5);
+  let t = 0.05;
+  while (t < dur) {
+    const n = r.int(2, 6);
+    for (let k = 0; k < n; k++) {
+      const tt = t + r.range(0, 0.35), kind = r.next();
+      if (kind < 0.45) { // wet tick (saliva / lip)
+        const p = tick(sr, r, 0.006, 0.0006, 1200);
+        filt(p, sr, 'bandpass', r.range(1800, 4200), 2.5);
+        mixAt(x, p, sr, tt, r.range(0.3, 0.8));
+      } else if (kind < 0.75) { // skin peel
+        peel(x, sr, r, tt, r.range(0.08, 0.2), r.range(0.25, 0.5));
+      } else { // a joint cracks quietly
+        addModes(x, sr, tt, [[r.range(1500, 3000), 0.003, r.range(0.3, 0.7)], [r.range(260, 420), 0.012, 0.35]], r);
+        mixAt(x, tick(sr, r, 0.004, 0.0004, 900), sr, tt, 0.3);
+      }
+    }
+    t += r.range(0.35, 1.3);
+  }
+  // the dish singing faintly with the airflow (two close partials beating)
+  const d1 = r.range(1850, 1950);
+  addTone(x, sr, 0, dur + 0.5, (tt) => d1 + 7 * Math.sin(TAU * 0.6 * tt), (tt) => 0.05 * (0.5 + 0.5 * Math.sin(TAU * 0.21 * tt)) ** 2);
+  addTone(x, sr, 0, dur + 0.5, () => d1 * 1.39, (tt) => 0.03 * (0.5 + 0.5 * Math.sin(TAU * 0.17 * tt + 1)) ** 3);
+  return normalize(makeLoop(x, sr, 0.4), 0.85);
+};
+
+/**
+ * The charge shriek (telegraph): nothing else in the game sounds like it. Two parts, ~1.2 s, hard stop:
+ *  A (0.0-0.5 s) a torn, rising call: a rough voiced source climbing 170 -> 520 Hz with period-doubling (the tear),
+ *    formants at 0.9/1.9/2.9/3.7 kHz and granular noise in 2-4 kHz;
+ *  B (0.55 s-end) after a catch in the throat, a higher screech (600 -> 780 Hz, vibrato, 40 Hz roughness) with strong
+ *    1.5-4 kHz energy for localisation, a growl an octave and a half under it for body, and the dish whistling.
  */
 const hunterShriek: Recipe = (sr, r) => {
-  const dur = r.range(1.25, 1.4);
+  const dur = r.range(1.15, 1.3);
   const x = alloc(sr, dur + 0.05);
-  // 1) intake through the dish
-  const intake = whiteNoise(r, Math.ceil(0.22 * sr));
-  sweep(intake, sr, 'bandpass', (t) => 700 + 3500 * (t / 0.22) ** 1.5, 3);
-  envFn(intake, sr, (t) => smoothstep(0, 0.2, t) * (t > 0.2 ? Math.max(0, 1 - (t - 0.2) / 0.02) : 1));
-  mixAt(x, intake, sr, 0, 0.5);
-  // 2) accelerating click-roll -> buzz -> voiced roar
-  const t0 = 0.18, len = dur - t0;
-  const rate = (t: number): number => 9 * Math.pow(150 / 9, Math.pow(clamp(t / (len * 0.85), 0, 1), 1.6)) * (1 + 0.04 * Math.sin(TAU * 5.5 * t));
-  const train = impulseTrain(sr, len, rate, (t) => 0.4 + 0.6 * smoothstep(0, len, t), 0.03, r);
-  const train2 = impulseTrain(sr, len, (t) => rate(t) * 1.059, (t) => 0.5 * smoothstep(len * 0.35, len, t), 0.05, r);
-  for (let i = 0; i < train.length; i++) train[i] = train[i]! + train2[i]!;
-  const clicks = resonate(train, sr, [[2900, 6, 1], [4700, 7, 0.6], [780, 4, 0.7]]);
-  const voiced = resonate(train, sr, [[r.range(650, 750), 5, 1], [r.range(1150, 1300), 6, 0.8], [r.range(2500, 2800), 7, 0.5], [220, 3, 0.5]]);
-  const roar = new Float32Array(train.length);
-  for (let i = 0; i < roar.length; i++) {
-    const u = i / roar.length;
-    roar[i] = clicks[i]! * (1 - smoothstep(0.3, 0.85, u)) * 1.4 + voiced[i]! * smoothstep(0.2, 0.75, u) * 1.6;
-  }
-  drive(roar, 2.5);
-  mixAt(x, roar, sr, t0, 1);
-  // 3) the dish whistle rising underneath: thin, wrong
-  addTone(x, sr, 0.5, dur - 0.5, (t) => 2100 + 1100 * (t / (dur - 0.5)) + 40 * Math.sin(TAU * 7 * t), (t) => 0.09 * smoothstep(0, 0.4, t));
+  // intake through the dish
+  const intake = whiteNoise(r, Math.ceil(0.12 * sr));
+  sweep(intake, sr, 'bandpass', (t) => 900 + 2800 * (t / 0.12), 2.5);
+  envFn(intake, sr, (t) => smoothstep(0, 0.11, t));
+  mixAt(x, intake, sr, 0, 0.45);
+  const voice = (t0: number, len: number, f: (t: number) => number, formants: Array<[number, number, number]>, tearHz: number, gain: number, env: (t: number) => number): void => {
+    let k = 0;
+    const src = impulseTrain(sr, len, f, () => ((k++ & 1) ? r.range(0.35, 0.6) : 1), 0.035, r); // period doubling = the tear
+    const y = resonate(src, sr, formants);
+    const n = whiteNoise(r, y.length);
+    filt(n, sr, 'bandpass', 2800, 0.9);
+    let gr = 1;
+    for (let i = 0; i < y.length; i++) {
+      if (i % 37 === 0) gr = r.next() < 0.55 ? r.range(0.5, 1) : r.range(0, 0.2);
+      const tt = i / sr;
+      y[i] = (y[i]! * (1 + 0.45 * Math.sin(TAU * tearHz * tt)) + n[i]! * gr * 0.3) * env(tt);
+    }
+    drive(y, 2.6);
+    mixAt(x, y, sr, t0, gain);
+  };
+  // A: rising, torn
+  const la = 0.5;
+  voice(0.08, la, (t) => 170 + 350 * Math.pow(t / la, 0.8), [[r.range(850, 950), 6, 0.8], [r.range(1800, 2000), 7, 1], [r.range(2800, 3000), 8, 0.8], [r.range(3600, 3900), 8, 0.6], [260, 3, 0.2]], 31,
+    0.85, (t) => smoothstep(0, 0.12, t) * (t > la - 0.05 ? Math.max(0, (la - t) / 0.05) : 1));
+  // B: the screech
+  const tb = 0.58, lb = dur - tb;
+  voice(tb, lb, (t) => (600 + 180 * smoothstep(0, lb, t)) * (1 + 0.03 * Math.sin(TAU * 6.5 * t)), [[r.range(1450, 1600), 7, 1.1], [r.range(2300, 2500), 8, 1.2], [r.range(3200, 3400), 9, 1], [r.range(4100, 4300), 9, 0.4], [r.range(700, 800), 5, 0.3]], 41,
+    1, (t) => smoothstep(0, 0.05, t));
+  // body: the growl under B, and a sub push
+  addTone(x, sr, tb, lb, (t) => 230 + 40 * smoothstep(0, lb, t) + 6 * Math.sin(TAU * 13 * t), (t) => 0.09 * smoothstep(0, 0.08, t) * (1 + 0.5 * Math.sin(TAU * 41 * t)));
+  addTone(x, sr, 0.1, dur - 0.1, (t) => 62 + 12 * smoothstep(0, dur, t), (t) => 0.08 * smoothstep(0, 0.3, t));
+  // the dish whistle rising underneath: thin, wrong
+  addTone(x, sr, 0.3, dur - 0.3, (t) => 2900 + 600 * (t / (dur - 0.3)) + 60 * Math.sin(TAU * 7 * t), (t) => 0.08 * smoothstep(0, 0.3, t));
   // crescendo, then a hard stop
-  envFn(x, sr, (t) => (0.35 + 0.65 * smoothstep(0.15, dur - 0.1, t)) * (t > dur - 0.025 ? Math.max(0, (dur - t) / 0.025) : 1));
+  envFn(x, sr, (t) => (0.55 + 0.45 * smoothstep(0.1, dur - 0.1, t)) * (t > dur - 0.02 ? Math.max(0, (dur - t) / 0.02) : 1));
   return normalize(x, 0.95);
 };
 
@@ -470,39 +544,59 @@ const hunterStagger: Recipe = (sr, r) => {
   return trimTail(fades(normalize(x, 0.92), sr, 0.001, 0.1), sr);
 };
 
-/** attack wind-up tell: a sharp intake, joints cracking, the dish whining up; then nothing */
+/**
+ * Attack wind-up tell (0.6-1.0 s before the strike): a wet, rattling intake through the throat, then the joints of the
+ * arm cracking as it draws back (two or three heavy cracks with body), then held breath. No tonal sweep.
+ */
 const hunterWindup: Recipe = (sr, r) => {
   const x = alloc(sr, 0.75);
-  const intake = whiteNoise(r, Math.ceil(0.16 * sr));
-  sweep(intake, sr, 'bandpass', (t) => 900 + 3000 * t / 0.16, 2.5);
-  envFn(intake, sr, (t) => smoothstep(0, 0.14, t));
-  mixAt(x, intake, sr, 0, 0.8);
-  for (let k = 0; k < r.int(3, 6); k++) {
-    const t = r.range(0.08, 0.35);
-    addModes(x, sr, t, [[r.range(1200, 2600), 0.003, 0.5], [r.range(300, 500), 0.01, 0.4]], r);
-    mixAt(x, tick(sr, r, 0.004, 0.0004, 800), sr, t, 0.3);
+  const len = r.range(0.32, 0.38);
+  const air = whiteNoise(r, Math.ceil(len * sr));
+  sweep(air, sr, 'bandpass', (t) => 700 + 2200 * t / len, 1.4);
+  const g = fry(sr, r, len, (t) => 32 + 30 * t / len, 0.25);
+  for (let i = 0; i < air.length; i++) air[i] = air[i]! * 1.2 + g[i]! * 2.5;
+  const intake = resonate(air, sr, [[r.range(220, 280), 4, 0.8], [r.range(560, 660), 5, 0.8], [r.range(1100, 1300), 5, 0.7], [r.range(2300, 2700), 5, 0.6]]);
+  for (let k = 0; k < r.int(5, 9); k++) { // wet catches
+    const t = r.range(0.03, len - 0.04), f = r.range(200, 600), d = r.range(0.006, 0.015);
+    addTone(intake, sr, t, d * 4, (u) => f * (1 + 0.8 * u / (d * 4)), (u) => r.range(0.15, 0.35) * Math.exp(-u / d));
   }
-  addTone(x, sr, 0.1, 0.5, (t) => 900 + 1400 * (t / 0.5) ** 2, (t) => 0.25 * smoothstep(0, 0.45, t) * (t > 0.47 ? Math.max(0, (0.5 - t) / 0.03) : 1));
-  return trimTail(fades(normalize(x, 0.9), sr), sr);
+  envFn(intake, sr, (t) => smoothstep(0, len * 0.8, t) * (t > len - 0.03 ? Math.max(0, (len - t) / 0.03) : 1));
+  mixAt(x, intake, sr, 0, 1);
+  let t = len - 0.02;
+  for (let k = 0; k < r.int(2, 3); k++) { // the joints: heavy cracks with body
+    const a = r.range(0.75, 1);
+    mixAt(x, tick(sr, r, 0.008, 0.0008, 500), sr, t, 0.9 * a);
+    addModes(x, sr, t, [[r.range(170, 240), 0.03, 0.7 * a], [r.range(520, 760), 0.014, 0.7 * a], [r.range(1700, 2600), 0.006, 0.9 * a], [r.range(3200, 4200), 0.003, 0.5 * a]], r);
+    thump(x, sr, t, 120, 70, 0.01, 0.03, 0.5 * a);
+    t += r.range(0.06, 0.11);
+  }
+  drive(x, 1.4);
+  return trimTail(fades(normalize(x, 0.9), sr, 0.002, 0.02), sr);
 };
 
+/**
+ * The strike. It lands IMMEDIATELY (the death cut follows 0.14 s after this sound starts, so everything that matters is
+ * in the first 0.13 s): a sub-heavy body blow, bone giving way (irregular grains, not a regular buzz), a wet splat.
+ */
 const hunterStrike: Recipe = (sr, r) => {
   const x = alloc(sr, 0.7);
-  const w = whiteNoise(r, Math.ceil(0.2 * sr));
-  sweep(w, sr, 'bandpass', (t) => 350 + 1800 * (t / 0.2) ** 2, 1.5);
-  envFn(w, sr, (t) => smoothstep(0, 0.18, t) ** 2);
-  mixAt(x, w, sr, 0, 0.7);
-  const hit = 0.18;
-  thump(x, sr, hit, 95, 42, 0.02, 0.07, 1.2);
-  const crunch = whiteNoise(r, Math.ceil(0.15 * sr));
-  let g = 0;
-  for (let i = 0; i < crunch.length; i++) { if (i % 90 === 0) g = r.next() < 0.6 ? r.range(0.4, 1) : 0.1; crunch[i] = crunch[i]! * g; }
-  filt(crunch, sr, 'highpass', 900, 0.7);
-  envAD(crunch, sr, 0.001, 0.04);
-  mixAt(x, crunch, sr, hit, 0.9);
-  burst(x, sr, r, hit, 0.2, 'lowpass', 1400, 0.8, 0.001, 0.05, 0.9); // wet splat
-  drive(x, 1.8);
-  return fades(normalize(x), sr);
+  const hit = 0.004;
+  thump(x, sr, hit, 70, 32, 0.03, 0.12, 0.8); // sub
+  thump(x, sr, hit, 170, 75, 0.012, 0.05, 0.8); // body
+  const crunch = whiteNoise(r, Math.ceil(0.12 * sr));
+  let g = 0, next = 0;
+  for (let i = 0; i < crunch.length; i++) {
+    if (i >= next) { g = r.next() < 0.55 ? r.range(0.4, 1) : 0.05; next = i + r.int(30, 260); }
+    crunch[i] = crunch[i]! * g;
+  }
+  filt(crunch, sr, 'bandpass', 2000, 0.6);
+  envAD(crunch, sr, 0.001, 0.045);
+  mixAt(x, crunch, sr, hit + 0.006, 2.2);
+  burst(x, sr, r, hit, 0.25, 'lowpass', 2200, 0.8, 0.001, 0.06, 1.4); // wet splat
+  burst(x, sr, r, hit + 0.002, 0.15, 'bandpass', 900, 0.9, 0.0005, 0.03, 1.2); // flesh slap
+  burst(x, sr, r, hit + r.range(0.03, 0.06), 0.12, 'bandpass', 700, 1.2, 0.001, 0.03, 0.5); // a second, wetter slap
+  drive(x, 1.7);
+  return fades(normalize(x), sr, 0.0005, 0.05);
 };
 
 /** a bullet hitting the creature */
@@ -617,21 +711,37 @@ const doorLocked: Recipe = (sr, r) => {
   return trimTail(fades(normalize(x, 0.9), sr), sr);
 };
 
+/**
+ * A relay thrown: a heavy contactor slams in, the contacts arc and crackle for about a second (dense, then sparser,
+ * with a sizzle at the mains rate), and the transformer thrum swells in under it (the hum loop takes over at +0.3 s).
+ */
 const relayClunk: Recipe = (sr, r) => {
   const x = alloc(sr, 2.0);
-  // arc crackle
-  const arc = whiteNoise(r, Math.ceil(0.05 * sr));
-  for (let i = 0; i < arc.length; i++) arc[i] = r.next() < 0.05 ? r.white() * 3 : arc[i]! * 0.2;
-  filt(arc, sr, 'highpass', 2000, 0.7);
-  mixAt(x, arc, sr, 0, 0.6);
-  // armature slam
-  thump(x, sr, 0.03, 110, 55, 0.02, 0.09, 1.2);
-  addModes(x, sr, 0.03, [240, 520, 880, 1460, 2300, 3400].map((f, i) => [f * r.range(0.96, 1.04), r.range(0.15, 0.5) / (1 + i * 0.3), 0.5 / (1 + i * 0.3)] as const), r);
-  burst(x, sr, r, 0.03, 0.1, 'highpass', 2500, 0.7, 0.0003, 0.008, 0.7);
+  // armature slam: heavy
+  thump(x, sr, 0.0, 95, 45, 0.025, 0.12, 1.4);
+  addModes(x, sr, 0.0, [180, 240, 520, 880, 1460, 2300, 3400].map((f, i) => [f * r.range(0.96, 1.04), r.range(0.15, 0.5) / (1 + i * 0.3), 0.55 / (1 + i * 0.3)] as const), r);
+  burst(x, sr, r, 0.0, 0.1, 'highpass', 2500, 0.7, 0.0003, 0.008, 0.8);
+  clack(x, sr, r, r.range(0.025, 0.04), r.range(900, 1100), 0.4, 0.02); // contact bounce
+  // the arc: snaps dense at first, then sparser, ~1.1 s
+  const arcLen = r.range(1.0, 1.2);
+  let t = 0.01;
+  while (t < arcLen) {
+    const u = t / arcLen;
+    const n = Math.ceil(r.range(0.0008, 0.004) * sr);
+    const snap = whiteNoise(r, n);
+    envAD(snap, sr, 0.0001, n / sr / 3);
+    filt(snap, sr, 'highpass', r.range(1500, 3500), 0.7);
+    mixAt(x, snap, sr, t, r.range(0.25, 1) * (1 - 0.6 * u) * (r.next() < 0.08 ? 1.8 : 1));
+    t += r.range(0.002, 0.012) + u * u * r.range(0.01, 0.07);
+  }
+  const sizzle = whiteNoise(r, Math.ceil(arcLen * sr));
+  filt(sizzle, sr, 'bandpass', 4200, 0.8);
+  envFn(sizzle, sr, (tt) => (0.5 + 0.5 * Math.abs(Math.sin(TAU * 50 * tt))) * Math.exp(-tt / 0.45) * smoothstep(0, 0.01, tt));
+  mixAt(x, sizzle, sr, 0.01, 0.35);
   // transformer thrum swelling in (100 Hz magnetostriction)
-  addTone(x, sr, 0.05, 1.9, () => 100, (t) => 0.22 * smoothstep(0, 0.5, t) * (1 - smoothstep(1.2, 1.9, t)));
-  addTone(x, sr, 0.05, 1.9, () => 200, (t) => 0.08 * smoothstep(0, 0.5, t) * (1 - smoothstep(1.2, 1.9, t)));
-  drive(x, 1.4);
+  addTone(x, sr, 0.05, 1.9, () => 100, (tt) => 0.24 * smoothstep(0, 0.5, tt) * (1 - smoothstep(1.3, 1.9, tt)));
+  addTone(x, sr, 0.05, 1.9, () => 200, (tt) => 0.09 * smoothstep(0, 0.5, tt) * (1 - smoothstep(1.3, 1.9, tt)));
+  drive(x, 1.3);
   return fades(normalize(x), sr, 0.0005, 0.1);
 };
 
@@ -896,6 +1006,7 @@ const R: Record<string, RecipeDef> = {
   'hunter-click': { variants: 8, make: hunterClick },
   'hunter-breath': { variants: 6, make: hunterBreath },
   'hunter-presence': { variants: 1, make: hunterPresenceLoop, loop: true },
+  'hunter-presence-detail': { variants: 1, make: hunterPresenceDetail, loop: true },
   'hunter-shriek': { variants: 4, make: hunterShriek },
   'hunter-stagger': { variants: 4, make: hunterStagger },
   'hunter-windup': { variants: 4, make: hunterWindup },
@@ -945,7 +1056,6 @@ export const TRIM_DB: Readonly<Record<string, number>> = {
   'gun-crack': 0, 'gun-body': -1, 'gun-mech': -15,
   'rustle': -14, 'breath-in': -6, 'breath-out': -6, 'breath-in-hard': -3, 'breath-out-hard': -3, 'breath-out-shaky': -5,
   'heart-lub': 0, 'heart-dub': -4,
-  'hunter-breath': -2, 'hunter-joint': -4, 'hunter-skin': -6,
   'amb-drip': -2, 'amb-tick': -4, 'amb-groan': 0,
   'relay-beacon': 4, 'lift-chime': -3,
 };

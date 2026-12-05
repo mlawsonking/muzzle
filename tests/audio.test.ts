@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { hashString, peak, Rand } from '../src/audio/dsp';
 import { buildIR, decayTime, roomAcoustics, type RoomShape } from '../src/audio/impulse';
-import { occlusionCutoff, occlusionHighpass, outputDb, outputGain, propagationDelay } from '../src/audio/mapping';
+import { HUNTER_PRESENT_DB, hunterOutputDb, occlusionCutoff, occlusionHighpass, outputDb, outputGain, PRESENCE, presenceCutoff, presenceDetail, presenceOutputDb, propagationDelay } from '../src/audio/mapping';
+import { newPresenceGate, presenceCue, stepPresence } from '../src/audio/presence';
 import { RECIPES } from '../src/audio/synth';
 import { FOOTSTEP_LOUDNESS, LEVEL_M1, SOUND_LOUDNESS } from '../src/sim';
 
@@ -47,6 +48,58 @@ describe('audio mapping', () => {
     expect(occlusionCutoff(1, 10, 1)).toBeLessThan(400);
     expect(occlusionHighpass(0.6, 0)).toBeGreaterThan(occlusionHighpass(0, 0));
     expect(propagationDelay(34.3)).toBeCloseTo(0.1, 5);
+  });
+});
+
+describe('the Auditor\'s mix (presentation only)', () => {
+  const at = (db: number, m: number): number => db - 20 * Math.log10(m) - 0.08 * m;
+  it('its curve is monotonic, capped well under the gunshot, and night is lower still', () => {
+    let prev = -Infinity;
+    for (let p = 0; p <= 140; p += 0.5) {
+      const o = hunterOutputDb(p);
+      expect(o).toBeGreaterThanOrEqual(prev);
+      expect(o).toBeLessThanOrEqual(-8);
+      expect(hunterOutputDb(p, 'night')).toBeLessThanOrEqual(-17);
+      prev = o;
+    }
+    expect(hunterOutputDb(140)).toBeLessThan(outputDb(SOUND_LOUDNESS['gunshot']) - 4);
+  });
+  it('lifts a click at 10 m by > 14 dB over the global curve (the cause of the inaudible hunter)', () => {
+    const p = at(SOUND_LOUDNESS['hunter-click'], 10);
+    expect(hunterOutputDb(p + (HUNTER_PRESENT_DB['hunter-click'] ?? 0)) - outputDb(p)).toBeGreaterThan(14);
+  });
+  it('the presence gradient: louder, brighter and more detailed as it closes', () => {
+    let prev = -Infinity, prevLp = 0, prevDetail = -1;
+    for (let m = 40; m >= 2; m -= 1) {
+      const o = presenceOutputDb(at(PRESENCE.db, m));
+      expect(o).toBeGreaterThanOrEqual(prev);
+      expect(presenceCutoff(m)).toBeGreaterThanOrEqual(prevLp);
+      expect(presenceDetail(m)).toBeGreaterThanOrEqual(prevDetail);
+      prev = o; prevLp = presenceCutoff(m); prevDetail = presenceDetail(m);
+    }
+    expect(presenceOutputDb(at(PRESENCE.db, 2))).toBeLessThanOrEqual(PRESENCE.capDb);
+    expect(presenceDetail(25)).toBe(0);
+  });
+  it('the one rule: it sounds while it moves and goes silent when it listens or freezes', () => {
+    const g = newPresenceGate();
+    const walk = { mode: 'roam', vel: { x: 1.3, z: 0 }, moveSpeed: 1.3, posture: 'upright' };
+    expect(stepPresence(g, walk, 1 / 60)).toBe(true);
+    expect(stepPresence(g, { ...walk, posture: 'listening' }, 1 / 60)).toBe(false);
+    expect(stepPresence(g, walk, 1 / 60)).toBe(true);
+    presenceCue(g, 'stalk-freeze');
+    expect(g.on).toBe(false);
+    // the cue holds it silent while the body decelerates, until it really moves again
+    expect(stepPresence(g, { ...walk, mode: 'stalk', moveSpeed: 0.25 }, 1 / 60)).toBe(false);
+    expect(stepPresence(g, { ...walk, mode: 'stalk', moveSpeed: 0.8 }, 1 / 60)).toBe(true);
+    // standing still (intercept / ambush / search waits) silences it after 0.2 s
+    const still = { ...walk, vel: { x: 0, z: 0 }, moveSpeed: 0 };
+    let on = true;
+    for (let i = 0; i < 6; i++) on = stepPresence(g, still, 1 / 60);
+    expect(on).toBe(true);
+    for (let i = 0; i < 12; i++) on = stepPresence(g, still, 1 / 60);
+    expect(on).toBe(false);
+    expect(stepPresence(g, { ...still, mode: 'charge' }, 1 / 60)).toBe(true);
+    expect(stepPresence(g, { ...walk, mode: 'dormant' }, 1 / 60)).toBe(false);
   });
 });
 

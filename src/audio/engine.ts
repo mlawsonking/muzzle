@@ -3,6 +3,7 @@
  *
  * Signal flow
  *   spatial voices (HRTF) ─────────────► worldBus ─► fatigue LPF ─► worldDuck ─┐
+ *   the Auditor (voices + presence) ───► hunterBus ─► fatigue LPF ─► hunterDuck ┤
  *   ambience beds/emitters ─► ambDuck ─► worldBus                              │
  *   head-locked body (steps, breath, heart) ─► bodyBus ─► bodyDuck ────────────┤
  *   own gun layers ─► gunBus ──────────────────────────────────────────────────┤
@@ -23,7 +24,11 @@ import { SoundBank } from './bank';
 import { clamp, dbToLin, linToDb, Rand, smoothstep } from './dsp';
 import { buildIR, roomAcoustics, type RoomAcousticInfo, type RoomShape } from './impulse';
 import { nearestContact, nearPortals } from './nav';
-import { occlusionCutoff, occlusionHighpass, outputGain, propagationDelay, type DynamicRange } from './mapping';
+import {
+  HUNTER_PRESENT_DB, hunterOutputGain, occlusionCutoff, occlusionHighpass, outputGain, PRESENCE, presenceCutoff, presenceDetail, presenceOutputDb,
+  propagationDelay, type DynamicRange,
+} from './mapping';
+import { newPresenceGate, PRESENCE_FADE_S, presenceCue, stepPresence, type PresenceGate } from './presence';
 import { TRIM_DB } from './synth';
 
 /**
@@ -51,7 +56,11 @@ export type AudioDebugInfo = {
   threat: number;
   hunterDist: number | null;
   hunterListening: boolean;
+  /** the constant presence per hunter: sounding (the one rule), output level (dBFS before master), path length */
+  presence: Array<{ id: string; on: boolean; db: number; dist: number }>;
   fatigue: number;
+  /** current ear-fatigue duck gains (dB) of the world, hunter and body buses, and the world / hunter low-pass (Hz) */
+  ducks: { world: number; hunter: number; body: number; worldLP: number; hunterLP: number };
   anechoic: number;
   buffersBuilt: number;
   buildMs: number;
@@ -63,6 +72,8 @@ export type AudioDebugInfo = {
 };
 export interface MuzzleAudio extends AudioEngine {
   getDebugInfo(): AudioDebugInfo;
+  /** 'gunshot' (default): the own shot at its real level; 'hunter': the Auditor's click + presence at the real 10 m level */
+  playTestSound(kind?: 'gunshot' | 'hunter'): void;
   /** synchronously synthesise every buffer and IR (offline harness / loading screen) */
   prepare(world?: World): void;
   readonly context: BaseAudioContext | null;
@@ -95,6 +106,11 @@ function hold(p: AudioParam, t: number): void {
   if (typeof q.cancelAndHoldAtTime === 'function') q.cancelAndHoldAtTime(t);
   else { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); }
 }
+/**
+ * Freeze a param at its current value without cancelAndHoldAtTime: Chromium can compute a wrong held value when the
+ * cancelled automation is a setTargetAtTime (seen as a one-frame -27 dB dip on the ear-fatigue duck).
+ */
+function holdNow(p: AudioParam, t: number): void { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); }
 function setNow(p: AudioParam, v: number, t: number): void { p.cancelScheduledValues(t); p.setValueAtTime(v, t); }
 const glide = (p: AudioParam, v: number, t: number, tau: number): void => { p.setTargetAtTime(v, t, tau); };
 
@@ -123,7 +139,9 @@ class SpatialVoice {
   busyUntil = 0;
   sources: AudioBufferSourceNode[] = [];
   slotKey: string | null = null;
+  out: AudioNode;
   constructor(private readonly ctx: BaseAudioContext, out: AudioNode) {
+    this.out = out;
     this.pre = ctx.createGain();
     this.dry = ctx.createGain();
     this.shelf = ctx.createBiquadFilter(); this.shelf.type = 'lowshelf'; this.shelf.frequency.value = 160;
@@ -134,6 +152,12 @@ class SpatialVoice {
     this.send = ctx.createGain();
     this.pre.connect(this.dry).connect(this.shelf).connect(this.lp).connect(this.hp).connect(this.panner).connect(this.widen).connect(out);
     this.pre.connect(this.send);
+  }
+  setOut(out: AudioNode): void {
+    if (this.out === out) return;
+    try { this.widen.disconnect(); } catch { /* none */ }
+    this.widen.connect(out);
+    this.out = out;
   }
   stop(t: number): void {
     for (const s of this.sources) { try { s.stop(t); } catch { /* already stopped */ } }
@@ -209,6 +233,8 @@ class HeadVoice {
 class Sustained {
   readonly src: AudioBufferSourceNode; readonly dry: GainNode; readonly shelf: BiquadFilterNode; readonly lp: BiquadFilterNode;
   readonly hp: BiquadFilterNode; readonly panner: PannerNode; readonly widen: StereoPannerNode; readonly send: GainNode;
+  /** on/off gate ahead of the level (dry) and the reverb send: fades independent of the level glides */
+  readonly gate: GainNode;
   slotKey: string | null = null;
   started = false;
   stopped = false;
@@ -222,8 +248,10 @@ class Sustained {
     this.panner = makePanner(ctx);
     this.widen = ctx.createStereoPanner();
     this.send = ctx.createGain(); this.send.gain.value = 0;
-    this.src.connect(this.dry).connect(this.shelf).connect(this.lp).connect(this.hp).connect(this.panner).connect(this.widen).connect(out);
-    this.src.connect(this.send);
+    this.gate = ctx.createGain();
+    this.src.connect(this.gate);
+    this.gate.connect(this.dry).connect(this.shelf).connect(this.lp).connect(this.hp).connect(this.panner).connect(this.widen).connect(out);
+    this.gate.connect(this.send);
     this.src.start(ctx.currentTime, offset % buf.duration);
     this.started = true;
   }
@@ -239,7 +267,7 @@ class Sustained {
     hold(this.dry.gain, t); this.dry.gain.linearRampToValueAtTime(0, t + fade);
     hold(this.send.gain, t); this.send.gain.linearRampToValueAtTime(0, t + fade);
     try { this.src.stop(t + fade + 0.05); } catch { /* */ }
-    const nodes: AudioNode[] = [this.src, this.dry, this.shelf, this.lp, this.hp, this.panner, this.widen, this.send];
+    const nodes: AudioNode[] = [this.src, this.gate, this.dry, this.shelf, this.lp, this.hp, this.panner, this.widen, this.send];
     this.src.onended = () => { for (const n of nodes) { try { n.disconnect(); } catch { /* */ } } };
   }
 }
@@ -269,6 +297,11 @@ interface RoomInfo { shape: RoomShape; ac: RoomAcousticInfo; kind: string; cente
 interface HunterTrack {
   id: string;
   presence: Sustained | null;
+  /** the near detail layer of the presence (wet, close) */
+  detail: Sustained | null;
+  gate: PresenceGate;
+  gateOn: boolean;
+  presenceDb: number;
   lastPos: { x: number; z: number };
   speed: number;
   still: number;
@@ -303,6 +336,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   let mix!: GainNode, master!: GainNode, cut!: GainNode, comp!: DynamicsCompressorNode, limiter!: DynamicsCompressorNode, clipper!: WaveShaperNode;
   let worldBus!: GainNode, worldLP!: BiquadFilterNode, worldDuck!: GainNode, ambDuck!: GainNode, bodyBus!: GainNode, bodyDuck!: GainNode, gunBus!: GainNode;
   let reverbBus!: GainNode, reverbDuck!: GainNode, scoreDuck!: GainNode, stingBus!: GainNode, testBus!: GainNode, bodyBoost!: GainNode;
+  let hunterBus!: GainNode, hunterLP!: BiquadFilterNode, hunterDuck!: GainNode;
   // score / beds
   let subGain!: GainNode, bedGain!: GainNode, stalkGain!: GainNode;
   let airGain!: GainNode, airLP!: BiquadFilterNode, rumbleGain!: GainNode, rumbleLP!: BiquadFilterNode, fanGain!: GainNode;
@@ -374,6 +408,11 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     worldLP = c.createBiquadFilter(); worldLP.type = 'lowpass'; worldLP.frequency.value = 20000; worldLP.Q.value = 0.5;
     worldDuck = c.createGain();
     worldBus.connect(worldLP).connect(worldDuck).connect(mix);
+    // the Auditor has its own bus: its own curve (mapping.ts hunterOutputDb), and ear fatigue ducks it less
+    hunterBus = c.createGain();
+    hunterLP = c.createBiquadFilter(); hunterLP.type = 'lowpass'; hunterLP.frequency.value = 20000; hunterLP.Q.value = 0.5;
+    hunterDuck = c.createGain();
+    hunterBus.connect(hunterLP).connect(hunterDuck).connect(mix);
     ambDuck = c.createGain(); ambDuck.connect(worldBus);
     bodyBus = c.createGain(); bodyBoost = c.createGain(); bodyDuck = c.createGain();
     bodyBus.connect(bodyBoost).connect(bodyDuck).connect(mix);
@@ -504,7 +543,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     const t = c.currentTime;
     for (const s of sustained.values()) s.stop(t, 0.05);
     sustained.clear();
-    for (const tr of tracks.values()) tr.presence?.stop(t, 0.05);
+    for (const tr of tracks.values()) { tr.presence?.stop(t, 0.05); tr.detail?.stop(t, 0.05); }
     tracks.clear();
     for (const v of voices) v.stop(t);
     for (const h of heads) h.stop(t);
@@ -517,8 +556,8 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     nextGroan = t + 20 + rand.range(0, 30); nextAmbiguous = t + 60 + rand.range(0, 60);
     nextBreath = t + 1; nextBeat = t + 0.5;
     hold(cut.gain, t); cut.gain.linearRampToValueAtTime(1, t + 0.3);
-    for (const g of [worldDuck, bodyDuck, reverbDuck, scoreDuck, ambDuck]) { hold(g.gain, t); g.gain.linearRampToValueAtTime(1, t + 0.3); }
-    hold(worldLP.frequency, t); worldLP.frequency.linearRampToValueAtTime(20000, t + 0.3);
+    for (const g of [worldDuck, hunterDuck, bodyDuck, reverbDuck, scoreDuck, ambDuck]) { hold(g.gain, t); g.gain.linearRampToValueAtTime(1, t + 0.3); }
+    for (const f of [worldLP, hunterLP]) { hold(f.frequency, t); f.frequency.linearRampToValueAtTime(20000, t + 0.3); }
   }
 
   function irFor(roomId: string): AudioBuffer | null {
@@ -545,7 +584,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       if (slots.size >= MAX_SLOTS) {
         let worst: ReverbSlot | null = null;
         for (const x of slots.values()) if (x.roomId !== listenerRoom && (!worst || x.lastUse < worst.lastUse)) worst = x;
-        if (worst) { worst.dispose(); slots.delete(worst.roomId); for (const v of voices) if (v.slotKey === worst.roomId) v.route(null, null); for (const h of heads) if (h.slotKey === worst.roomId) h.route(null, null); for (const ss of sustained.values()) if (ss.slotKey === worst.roomId) ss.route(null, null); for (const tr of tracks.values()) if (tr.presence?.slotKey === worst.roomId) tr.presence.route(null, null); }
+        if (worst) { worst.dispose(); slots.delete(worst.roomId); for (const v of voices) if (v.slotKey === worst.roomId) v.route(null, null); for (const h of heads) if (h.slotKey === worst.roomId) h.route(null, null); for (const ss of sustained.values()) if (ss.slotKey === worst.roomId) ss.route(null, null); for (const tr of tracks.values()) { if (tr.presence?.slotKey === worst.roomId) tr.presence.route(null, null); if (tr.detail?.slotKey === worst.roomId) tr.detail.route(null, null); } }
       }
       s = new ReverbSlot(ctx, roomId, ir, reverbBus, roomId === listenerRoom);
       slots.set(roomId, s);
@@ -606,7 +645,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   }
 
   // ---------------------------------------------------------------- voice allocation
-  function allocVoice(now: number): SpatialVoice {
+  function allocVoice(now: number, bus: AudioNode = worldBus): SpatialVoice {
     let free: SpatialVoice | null = null, oldest: SpatialVoice | null = null;
     for (const v of voices) {
       if (v.busyUntil <= now) { free = v; break; }
@@ -616,6 +655,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       if (voices.length < MAX_VOICES) { free = new SpatialVoice(ctx!, worldBus); voices.push(free); }
       else { free = oldest!; free.stop(now); }
     }
+    free.setOut(bus);
     return free;
   }
   function allocHead(now: number): HeadVoice {
@@ -649,17 +689,30 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     minDb?: number;
     /** extra level slope (dB per perceived dB around `ref`): steeper near/far contrast than the global mapping */
     expand?: { ref: number; k: number };
+    /** 'hunter': the Auditor's own curve, presentation offset (by `kind`) and bus */
+    cls?: 'hunter';
+    kind?: string;
   }
+  /** output gain of a world sound (by class) */
+  function gainFor(perceived: number, o: { cls?: 'hunter'; kind?: string; trimDb?: number }): number {
+    if (o.cls === 'hunter') return hunterOutputGain(perceived + (HUNTER_PRESENT_DB[o.kind ?? ''] ?? 0), range) * dbToLin(o.trimDb ?? 0);
+    return outputGain(perceived, range) * dbToLin(o.trimDb ?? 0);
+  }
+  /**
+   * The Auditor's reverb: the diffuse send is the room's, but a long corridor does not keep a constant diffuse field,
+   * and a reverb-dominated far hunter cannot be placed by ear. Its send is lower and falls with the path.
+   */
+  function hunterSendDb(pathLength: number): number { return -7 - 0.3 * Math.max(0, pathLength - 4); }
   /** play one or more buffers as a world sound described by `ev`, through propagate(); false if not played */
   function playWorld(world: World, ev: SoundEvent, layers: Layer[], now: number, o: SpatialOpts = {}): boolean {
     const pr = propagate(world, ev, { x: lis.x, y: lis.y, z: lis.z }, -Infinity);
     if (o.minDb !== undefined && !(pr.perceivedLoudness >= o.minDb)) return false;
-    const g = outputGain(pr.perceivedLoudness, range) * dbToLin((o.trimDb ?? 0) + (o.expand ? o.expand.k * (pr.perceivedLoudness - o.expand.ref) : 0));
+    const g = gainFor(pr.perceivedLoudness, o) * dbToLin(o.expand ? o.expand.k * (pr.perceivedLoudness - o.expand.ref) : 0);
     const delay = propagationDelay(pr.pathLength) + (o.offsetDelay ?? 0);
     log(ev, pr, linToDb(g), delay);
     if (g <= 0.0003) return false;
     const when = now + delay;
-    const v = allocVoice(now);
+    const v = allocVoice(now, o.cls === 'hunter' ? hunterBus : worldBus);
     const near = o.near ?? 0;
     setNow(v.dry.gain, g, now);
     setNow(v.shelf.gain, 9 * near, now);
@@ -671,7 +724,8 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     const slot = Number.isFinite(sendDb) ? slotFor(pr.reverbRoomId, now) : null;
     if (slot) {
       v.route(slot.roomId, slot.input);
-      setNow(v.send.gain, outputGain(sendDb, range) * dbToLin(o.trimDb ?? 0) * (o.sendScale ?? 1) * (1 - 0.7 * near), now);
+      const sendG = o.cls === 'hunter' ? gainFor(sendDb, o) * dbToLin(hunterSendDb(pr.pathLength)) : outputGain(sendDb, range) * dbToLin(o.trimDb ?? 0);
+      setNow(v.send.gain, sendG * (o.sendScale ?? 1) * (1 - 0.7 * near), now);
       if (slot.roomId !== listenerRoom) {
         setPannerPos(slot.rpan, pr.apparentPos, when, 0.05);
         glide(slot.rlp.frequency, occlusionCutoff(pr.occlusion * 0.8, 0, pr.closedDoors), when, 0.05);
@@ -755,9 +809,11 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     let name: string;
     let opts: SpatialOpts = {};
     switch (kind) {
-      case 'hunter-step': name = `hstep-${hunterGait(world, ev.sourceId)}-${mat}`; opts = { near: nearness(ev.pos) }; break;
-      case 'hunter-click': case 'hunter-breath': case 'hunter-strike': name = kind; opts = { near: nearness(ev.pos), trimDb: TRIM_DB[kind] ?? 0 }; break;
-      case 'hunter-shriek': name = kind; opts = { near: nearness(ev.pos) }; beginCharge(now); break;
+      case 'hunter-step': name = `hstep-${hunterGait(world, ev.sourceId)}-${mat}`; opts = { near: nearness(ev.pos), cls: 'hunter', kind }; break;
+      case 'hunter-click': case 'hunter-breath': name = kind; opts = { near: nearness(ev.pos), cls: 'hunter', kind }; break;
+      // the strike carries its own sub: the near-field bass shelf would only push its peak past the gunshot's
+      case 'hunter-strike': name = kind; opts = { near: 0.2 * nearness(ev.pos), cls: 'hunter', kind }; break;
+      case 'hunter-shriek': name = kind; opts = { near: nearness(ev.pos), cls: 'hunter', kind }; beginCharge(now); break;
       case 'lift-machinery': {
         const eta = world.lift.eta, tt = Math.max(1, world.level.def.lift.travelTime);
         name = 'lift-accent'; opts = { trimDb: -26 * clamp(eta / tt, 0, 1), extraLP: 500 + 6000 * (1 - clamp(eta / tt, 0, 1)) };
@@ -804,19 +860,27 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     playWorld(world, cev, [{ buf: b.pick(`casing-${floor}`), rate: rand.range(0.95, 1.05) }], now, { offsetDelay: rand.range(0.42, 0.6) });
   }
 
-  /** firing costs the player their hearing for ~1.5 s */
+  /**
+   * Firing costs hearing, briefly: the world ducks ~8 dB (a little more under rapid fire, never past 11) and loses its
+   * top for under half a second, then the faint ring. The Auditor's bus ducks about half as much and keeps more top:
+   * a player who fires every few seconds must still be able to track it.
+   */
   function earFatigue(now: number): void {
     const since = now - fatigueAt;
-    fatigue = Math.min(1.6, fatigue * Math.exp(-since / 1.2) + 1);
+    fatigue = Math.min(1.4, fatigue * Math.exp(-since / 0.8) + 1);
     fatigueAt = now;
     const f = fatigue;
     const t = now + 0.015; // after the transient
-    hold(worldDuck.gain, t); worldDuck.gain.linearRampToValueAtTime(dbToLin(-14 * f), t + 0.03); worldDuck.gain.setTargetAtTime(1, t + 0.12, 0.45 * f);
-    hold(worldLP.frequency, t); worldLP.frequency.exponentialRampToValueAtTime(Math.max(700, 1800 / f), t + 0.03); worldLP.frequency.setTargetAtTime(20000, t + 0.15, 0.9 * f);
-    hold(bodyDuck.gain, t); bodyDuck.gain.linearRampToValueAtTime(dbToLin(-8 * f), t + 0.03); bodyDuck.gain.setTargetAtTime(1, t + 0.12, 0.45 * f);
-    hold(reverbDuck.gain, t + 0.04); reverbDuck.gain.linearRampToValueAtTime(dbToLin(-5 * f), t + 0.12); reverbDuck.gain.setTargetAtTime(1, t + 0.3, 0.5 * f);
+    const duck = (g: GainNode, db: number): void => { holdNow(g.gain, t); g.gain.linearRampToValueAtTime(dbToLin(db), t + 0.02); g.gain.setValueAtTime(dbToLin(db), t + 0.12); g.gain.setTargetAtTime(1, t + 0.12, 0.09); };
+    duck(worldDuck, -8 * f);
+    duck(hunterDuck, -4 * f);
+    duck(bodyDuck, -6 * f);
+    const dull = (fl: BiquadFilterNode, hz: number): void => { holdNow(fl.frequency, t); fl.frequency.exponentialRampToValueAtTime(hz, t + 0.02); fl.frequency.setTargetAtTime(20000, t + 0.1, 0.1); };
+    dull(worldLP, 2600 / f);
+    dull(hunterLP, 6000 / f);
+    holdNow(reverbDuck.gain, t + 0.04); reverbDuck.gain.linearRampToValueAtTime(dbToLin(-4 * f), t + 0.1); reverbDuck.gain.setTargetAtTime(1, t + 0.15, 0.12);
     tinOsc.frequency.setValueAtTime(rand.range(6600, 7800), t);
-    hold(tinGain.gain, t); tinGain.gain.setTargetAtTime(0.0045 * f, t + 0.05, 0.06); tinGain.gain.setTargetAtTime(0, t + 0.5, 0.6 * f);
+    hold(tinGain.gain, t); tinGain.gain.setTargetAtTime(0.0035 * f, t + 0.05, 0.06); tinGain.gain.setTargetAtTime(0, t + 0.45, 0.5);
   }
 
   function beginCharge(now: number): void {
@@ -838,7 +902,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       }
       case 'hunter-hit': {
         const ev = synth('flesh-hit', e.point, 92, 'hunter', e.hunterId, world);
-        playWorld(world, ev, [{ buf: b.pick('flesh-hit') }], now, { near: nearness(e.point) });
+        playWorld(world, ev, [{ buf: b.pick('flesh-hit') }], now, { near: nearness(e.point), cls: 'hunter', kind: 'flesh-hit' });
         break;
       }
       case 'hunter-stagger': case 'hunter-attack-windup': {
@@ -846,7 +910,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         if (!h) break;
         const name = e.type === 'hunter-stagger' ? 'hunter-stagger' : 'hunter-windup';
         const ev = synth(name, { x: h.pos.x, y: h.height - 0.2, z: h.pos.z }, e.type === 'hunter-stagger' ? 98 : 80, 'hunter', h.id, world);
-        playWorld(world, ev, [{ buf: b.pick(name) }], now, { near: nearness(h.pos) });
+        playWorld(world, ev, [{ buf: b.pick(name) }], now, { near: (name === 'hunter-windup' ? 0.4 : 1) * nearness(h.pos), cls: 'hunter', kind: name });
         if (e.type === 'hunter-stagger') { chargeUntil = -1; chargeDrop = false; }
         break;
       }
@@ -855,6 +919,16 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         if (tr) tr.mode = e.to;
         if (e.to === 'charge' && chargeUntil < now) chargeUntil = now + 0.2;
         if (e.from === 'charge' || e.from === 'attack') { if (e.to !== 'attack') { chargeUntil = -1; chargeDrop = false; } }
+        break;
+      }
+      case 'hunter-cue': {
+        const tr = tracks.get(e.hunterId);
+        if (tr) {
+          presenceCue(tr.gate, e.cue);
+          if (!tr.gate.on && tr.gateOn) gatePresence(tr, false, now);
+        }
+        if (e.cue === 'listening-stop' || e.cue === 'stalk-freeze') listeningUntil = now + 1.5;
+        if (e.cue === 'listening-resume' || e.cue === 'stalk-creep') listeningUntil = -1;
         break;
       }
       case 'reload':
@@ -876,7 +950,7 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     hold(cut.gain, tc); cut.gain.linearRampToValueAtTime(0, tc + 0.008);
     for (const s of sustained.values()) s.stop(tc + 0.01, 0.01);
     sustained.clear();
-    for (const tr of tracks.values()) tr.presence?.stop(tc + 0.01, 0.01);
+    for (const tr of tracks.values()) { tr.presence?.stop(tc + 0.01, 0.01); tr.detail?.stop(tc + 0.01, 0.01); }
     tracks.clear();
     hold(tinGain.gain, tc); tinGain.gain.linearRampToValueAtTime(0, tc + 0.01);
     silenceNav(tc);
@@ -975,13 +1049,60 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
   }
 
   // ---------------------------------------------------------------- the Auditor (presence, crackles, absence)
+  /** fade the presence in / out (the one rule: silent while it listens) */
+  function gatePresence(tr: HunterTrack, on: boolean, now: number): void {
+    tr.gateOn = on;
+    for (const s of [tr.presence, tr.detail]) {
+      if (!s) continue;
+      holdNow(s.gate.gain, now);
+      if (on) s.gate.gain.setTargetAtTime(1, now, 0.12);
+      else {
+        s.gate.gain.linearRampToValueAtTime(0, now + PRESENCE_FADE_S);
+        // the room's share goes first, so no reverb tail hangs on after the silence
+        holdNow(s.send.gain, now); s.send.gain.linearRampToValueAtTime(0, now + 0.12);
+      }
+    }
+  }
+
+  /**
+   * The constant presence: two loops at the hunter's head (body: the low wet throat; detail: wet, close), run through
+   * propagate() like any world sound (occluded, round doorways, room reverb), on the Auditor's bus. Level, brightness
+   * and detail rise as the path shortens (mapping.ts presence*). Presentation only: never a sim sound.
+   */
+  function drivePresence(tr: HunterTrack, h: HunterState, world: World, probe: SoundEvent, now: number): void {
+    const c = ctx!;
+    if (!tr.presence) { tr.presence = new Sustained(c, bank!.pick('hunter-presence'), hunterBus, rand.range(0, 12)); tr.presence.gate.gain.value = 0; }
+    if (!tr.detail) { tr.detail = new Sustained(c, bank!.pick('hunter-presence-detail'), hunterBus, rand.range(0, 9)); tr.detail.gate.gain.value = 0; }
+    const ev = { ...probe, loudness: PRESENCE.db + (h.mode === 'charge' ? 6 : 0) };
+    const pr = propagate(world, ev, { x: lis.x, y: lis.y, z: lis.z }, -Infinity);
+    const db = Number.isFinite(pr.perceivedLoudness) && pr.perceivedLoudness > 10 ? presenceOutputDb(pr.perceivedLoudness, range) : -200;
+    tr.presenceDb = db;
+    const near = nearness(h.pos);
+    const tau = 0.15;
+    const lpOcc = occlusionCutoff(pr.occlusion, pr.pathLength, pr.closedDoors);
+    const sendDb = reverbSendDb(ev, pr);
+    const slot = Number.isFinite(sendDb) ? slotFor(pr.reverbRoomId, now) : null;
+    const detailK = presenceDetail(pr.pathLength);
+    const layers: Array<[Sustained, number, number]> = [[tr.presence, dbToLin(db), Math.min(lpOcc, presenceCutoff(pr.pathLength))], [tr.detail, dbToLin(db - 4) * detailK, lpOcc]];
+    for (const [s, g, lp] of layers) {
+      glide(s.dry.gain, g, now, tau);
+      glide(s.lp.frequency, lp, now, tau);
+      glide(s.hp.frequency, occlusionHighpass(pr.occlusion, pr.closedDoors), now, tau);
+      glide(s.shelf.gain, 9 * near, now, tau);
+      glide(s.widen.pan, clamp(azimuthSin(pr.apparentPos) * 0.6 * near, -0.8, 0.8), now, tau);
+      setPannerPos(s.panner, pr.apparentPos, now, 0.08);
+      if (slot) { s.route(slot.roomId, slot.input); glide(s.send.gain, tr.gateOn ? g * dbToLin(hunterSendDb(pr.pathLength) + clamp(sendDb - pr.perceivedLoudness, -30, 0)) * (1 - 0.7 * near) : 0, now, tau); }
+      else { s.route(null, null); glide(s.send.gain, 0, now, tau); }
+    }
+  }
+
   function updateHunters(world: World, now: number, dt: number, doSustain: boolean): void {
     anyListening = false;
     if (doSustain) hunterDist = null;
     let bestThreat = 0;
     for (const h of world.hunters) {
       let tr = tracks.get(h.id);
-      if (!tr) { tr = { id: h.id, presence: null, lastPos: { ...h.pos }, speed: 0, still: 0, listening: false, mode: h.mode, nextCrackle: now + 1, dist: 99 }; tracks.set(h.id, tr); }
+      if (!tr) { tr = { id: h.id, presence: null, detail: null, gate: newPresenceGate(), gateOn: false, presenceDb: -200, lastPos: { ...h.pos }, speed: 0, still: 0, listening: false, mode: h.mode, nextCrackle: now + 1, dist: 99 }; tracks.set(h.id, tr); }
       const ext = h as HunterState & { moveSpeed?: number; posture?: string };
       const sp = typeof ext.moveSpeed === 'number' ? ext.moveSpeed : Math.hypot(h.vel.x, h.vel.z);
       tr.speed = sp; tr.mode = h.mode;
@@ -989,6 +1110,9 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       const alertMode = h.mode === 'investigate' || h.mode === 'stalk' || h.mode === 'search';
       tr.listening = (ext.posture === 'listening') || (alertMode && tr.still > 0.35) || listeningUntil > now;
       if (tr.listening) anyListening = true;
+      // the one rule, evaluated every frame so the fade starts at once
+      const want = layersOn.presence && world.phase === 'playing' && stepPresence(tr.gate, ext, dt) && !chargeDrop;
+      if (tr.presence && want !== tr.gateOn) gatePresence(tr, want, now);
       if (!doSustain) continue;
       const head = { x: h.pos.x, y: h.height - 0.3, z: h.pos.z };
       const probe = synth('hunter-breath', head, 40, 'hunter', h.id, world);
@@ -999,19 +1123,17 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       const t = clamp((MODE_THREAT[h.mode] ?? 0.3) * 0.6 + prox * 0.55, 0, 1);
       if (t > bestThreat) bestThreat = t;
       if (h.mode === 'stalk') stalkness = Math.min(1, stalkness + 0.25); else stalkness *= 0.9;
-      // near-field breathing presence: only audible within a few metres, silent when it listens
       if (layersOn.presence && h.mode !== 'dormant' && world.phase === 'playing') {
-        if (!tr.presence) tr.presence = new Sustained(ctx!, bank!.pick('hunter-presence'), worldBus, rand.range(0, 6));
-        const listenDb = tr.listening || chargeDrop ? -40 : 0;
-        const exert = h.mode === 'charge' ? 6 : h.mode === 'staggered' ? -10 : 0;
-        driveSustained(tr.presence, world, { ...probe, loudness: 40 + exert + listenDb }, now, 20000, nearness(h.pos), 0);
+        const fresh = !tr.presence;
+        drivePresence(tr, h, world, probe, now);
+        if (fresh && want) gatePresence(tr, true, now);
       }
-      // joints and skin when close and moving
-      if (tr.dist < 7 && sp > 0.2 && now > tr.nextCrackle && world.phase === 'playing') {
+      // weight: joints and skin as it moves (louder and more often the faster it goes), heard to ~20 m of path
+      if (layersOn.presence && tr.dist < 20 && sp > 0.2 && tr.gateOn && now > tr.nextCrackle && world.phase === 'playing') {
         const k = rand.next() < 0.55 ? 'hunter-joint' : 'hunter-skin';
-        const ev = synth(k, { x: h.pos.x, y: rand.range(0.8, 2.0), z: h.pos.z }, k === 'hunter-joint' ? 46 : 42, 'hunter', h.id, world);
-        playWorld(world, ev, [{ buf: bank!.pick(k), rate: rand.range(0.9, 1.1) }], now, { near: nearness(h.pos), trimDb: TRIM_DB[k] ?? 0 });
-        tr.nextCrackle = now + rand.range(0.5, 1.8);
+        const ev = synth(k, { x: h.pos.x, y: rand.range(0.8, 2.0), z: h.pos.z }, (k === 'hunter-joint' ? 46 : 42) + 4 * clamp(sp - 1.3, -1, 2), 'hunter', h.id, world);
+        playWorld(world, ev, [{ buf: bank!.pick(k), rate: rand.range(0.9, 1.1) }], now, { near: nearness(h.pos), cls: 'hunter', kind: k });
+        tr.nextCrackle = now + rand.range(0.5, 1.8) / clamp(sp / 1.3, 0.5, 2.5);
       }
     }
     if (doSustain) {
@@ -1304,6 +1426,42 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
     updateMix(world, now, dt);
   }
 
+  /**
+   * The quiet calibration: the Auditor at the real in-game 10 m level (direct, in the open), on the real hunter curve
+   * and through the real master chain (testBus -> master -> compressor -> limiter -> clip): ~1.7 s of its presence
+   * with three clicks, 10 m to the left, then the same to the right. Set the volume so this is clearly heard.
+   */
+  const HUNTER_TEST_M = 10;
+  function playHunterTest(c: BaseAudioContext, now: number): void {
+    const b = bank!;
+    const path = Math.hypot(HUNTER_TEST_M, 0.6);
+    const perceivedAt = (db: number): number => db - 20 * Math.log10(path) - 0.08 * path;
+    const clickG = hunterOutputGain(perceivedAt(74) + (HUNTER_PRESENT_DB['hunter-click'] ?? 0), range);
+    const presDb = presenceOutputDb(perceivedAt(PRESENCE.db), range);
+    const detailG = dbToLin(presDb - 4) * presenceDetail(path);
+    const L = listenerInit ? lis : { x: 0, y: 0, z: 0, yaw: 0 };
+    const rx = Math.cos(L.yaw), rz = -Math.sin(L.yaw);
+    const voice = (buf: AudioBuffer, gain: number, side: number, at: number, len: number, offset: number, lp: number): void => {
+      const src = c.createBufferSource(); src.buffer = buf;
+      const g = c.createGain(); g.gain.value = 0;
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = lp;
+      const pan = makePanner(c);
+      setPannerPos(pan, { x: L.x + rx * side * HUNTER_TEST_M, y: L.y + 0.6, z: L.z + rz * side * HUNTER_TEST_M }, at, 0);
+      src.connect(g).connect(f).connect(pan).connect(testBus);
+      const fade = Math.min(0.15, len / 4);
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain, at + fade);
+      g.gain.setValueAtTime(gain, at + len - fade); g.gain.linearRampToValueAtTime(0, at + len);
+      src.start(at, offset % buf.duration); src.stop(at + len + 0.05);
+      src.onended = () => { for (const n of [src, g, f, pan]) { try { n.disconnect(); } catch { /* */ } } };
+    };
+    [-1, 1].forEach((side, i) => {
+      const t0 = now + i * 2.2;
+      voice(b.pick('hunter-presence'), dbToLin(presDb), side, t0, 1.9, rand.range(0, 10), presenceCutoff(path));
+      voice(b.pick('hunter-presence-detail'), detailG, side, t0, 1.9, rand.range(0, 8), 20000);
+      for (const dt of [0.35, 0.95, 1.45]) { const ck = b.pick('hunter-click'); voice(ck, clickG, side, t0 + dt, ck.duration, 0, 20000); }
+    });
+  }
+
   const engine: MuzzleAudio = {
     get context() { return ctx; },
     async resume(): Promise<void> {
@@ -1344,10 +1502,11 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
       if (p && !paused && !ended) { paused = true; hold(cut.gain, now); cut.gain.linearRampToValueAtTime(0.18, now + 0.3); }
       else if (!p && paused) { paused = false; tickTime = now; hold(cut.gain, now); cut.gain.linearRampToValueAtTime(ended ? 0 : 1, now + 0.25); }
     },
-    playTestSound(): void {
+    playTestSound(kind: 'gunshot' | 'hunter' = 'gunshot'): void {
       const c = ensure();
       if (!c || !bank) return;
       const now = c.currentTime + 0.01;
+      if (kind === 'hunter') { playHunterTest(c, now); return; }
       // the exact in-game shot: the same perceived level at the shooter's ears (propagated from the muzzle when a
       // world is attached), the same layers and room colour, through the same master chain
       // (testBus -> master -> compressor -> limiter -> clip). Only the pause/death `cut` stage is bypassed, so the
@@ -1373,7 +1532,9 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         state: ctx ? (offline ? 'offline' : (ctx as AudioContext).state) + (paused ? ' (paused)' : '') + (ended ? ` (${ended})` : '') : 'none',
         voices: n.v, headVoices: n.h, peakVoices, sustained: sustained.size + [...tracks.values()].filter((t) => t.presence).length,
         reverbSlots: slots.size, listenerRoom, threat: Math.round(threat * 100) / 100, hunterDist: hunterDist === null ? null : Math.round(hunterDist * 10) / 10,
-        hunterListening: anyListening, fatigue: Math.round(fatigue * 100) / 100, anechoic: Math.round(anechoic * 100) / 100,
+        presence: [...tracks.values()].map((t) => ({ id: t.id, on: t.gateOn, db: Math.round(t.presenceDb * 10) / 10, dist: Math.round(t.dist * 10) / 10 })),
+        hunterListening: anyListening, fatigue: Math.round(fatigue * 100) / 100,
+        ducks: worldDuck ? { world: +linToDb(worldDuck.gain.value).toFixed(2), hunter: +linToDb(hunterDuck.gain.value).toFixed(2), body: +linToDb(bodyDuck.gain.value).toFixed(2), worldLP: Math.round(worldLP.frequency.value), hunterLP: Math.round(hunterLP.frequency.value) } : { world: 0, hunter: 0, body: 0, worldLP: 20000, hunterLP: 20000 }, anechoic: Math.round(anechoic * 100) / 100,
         buffersBuilt: bank?.builtCount ?? 0, buildMs: Math.round(bank?.buildMs ?? 0), beacons: beaconCount, nav: { ...navDbg, portals: navDbg.portals.slice() }, last: lastSounds.slice(),
       };
     },

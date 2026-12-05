@@ -101,7 +101,7 @@ export class Game {
       onQuit: () => this.quit(),
       onForgetMemory: () => this.forgetMemory(),
       onToggleFullscreen: () => this.toggleFullscreen(),
-      onTestSound: () => this.testSound(),
+      onTestSound: (kind) => this.testSound(kind),
     });
     if (opts.debug) this.overlay = createDebugOverlay(this);
     this.applySettings(this.settings);
@@ -286,9 +286,9 @@ export class Game {
     this.renderer.resize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight));
   }
 
-  private testSound(): boolean {
+  private testSound(kind: 'gunshot' | 'hunter' = 'gunshot'): boolean {
     if (!this.audio.playTestSound) return false;
-    void this.audio.resume().then(() => this.audio.playTestSound?.()).catch(() => {});
+    void this.audio.resume().then(() => this.audio.playTestSound?.(kind)).catch(() => {});
     return true;
   }
 

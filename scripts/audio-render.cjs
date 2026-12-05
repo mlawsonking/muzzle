@@ -145,7 +145,7 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     let r = null;
     for (let attempt = 0; attempt < 3 && !r; attempt++) {
       const page = await newPage(); // fresh page per scene: each engine synthesises ~70 MB of buffers
-      r = await Promise.race([page.evaluate((n) => window.__harness.render(n), name), new Promise((res) => setTimeout(() => res(null), 90000))]);
+      r = await Promise.race([page.evaluate((n) => window.__harness.render(n), name), new Promise((res) => setTimeout(() => res(null), 300000))]);
       await page.close().catch(() => {});
       if (!r) console.log(`   ${name}: offline render stalled, retrying`);
     }
@@ -373,6 +373,140 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     const maxV = Math.max(...R[n].debug.map((d) => d.voices + d.headVoices));
     check(maxV <= 64, `${n}: voice count bounded (max ${maxV})`, maxV);
   }
+  // ---------------------------------------------------------- the level table (relative to the own gunshot)
+  const levelTable = (r) => {
+    const m = r.marks, rows = {};
+    const slotMarks = m.filter(([l]) => l.startsWith('slot:'));
+    slotMarks.forEach(([l, t], i) => {
+      const [, pos, snd] = l.split(':');
+      const t1 = i + 1 < slotMarks.length ? slotMarks[i + 1][1] : m.find(([x]) => x === 'own-steps')[1];
+      // clicks: three per slot, the median peak (a click's peak varies by variant)
+      const pk = snd === 'click' ? pct([lvl(r, t + 0.2, t + 0.95), lvl(r, t + 1.0, t + 1.75), lvl(r, t + 1.8, t1)], 0.5) : lvl(r, t, t1);
+      const rms = Math.max(...windowRmsDb(r.Ld, r.Rd, sr, t, t1, 0.1));
+      (rows[snd] = rows[snd] || {})[pos] = { peak: +pk.toFixed(1), rms: +rms.toFixed(1) };
+    });
+    const own = R[r === R['levels-night'] ? 'levels-own-night' : 'levels-own'], mm = Object.fromEntries(own ? own.marks : []);
+    const step = own ? lvl(own, mm['own-steps'] + 0.3, mm['own-steps'] + 3.6) : NaN, shot = own ? lvl(own, mm['own-shot'], mm['own-shot'] + 0.6) : NaN;
+    const paths = r.probes.filter((p) => p[0] === 'path').map((p) => p[1]);
+    return { rows, ownStep: +step.toFixed(1), ownShot: +shot.toFixed(1), paths: Object.fromEntries(paths.map((p) => [p.key, p])) };
+  };
+  const printTable = (name, T) => {
+    const cols = Object.keys(T.rows.click);
+    console.log(`   ${name}: peak dBFS (100 ms RMS) | own gunshot peak ${T.ownShot}, own walking step peak ${T.ownStep}`);
+    console.log('   ' + 'sound'.padEnd(8) + cols.map((c) => c.padStart(15)).join(''));
+    for (const [snd, row] of Object.entries(T.rows)) console.log('   ' + snd.padEnd(8) + cols.map((c) => (row[c] ? `${row[c].peak} (${row[c].rms})` : '-').padStart(15)).join(''));
+    console.log('   paths ' + JSON.stringify(T.paths));
+  };
+  for (const n of ['levels', 'levels-night']) if (R[n]) { const T = levelTable(R[n]); report[n] = T; printTable(n, T); }
+  // the mix a human can play by (full range): targets relative to the own gunshot (~-2 dBFS peak)
+  if (report.levels && Number.isFinite(report.levels.ownShot)) {
+    const T = report.levels, P = (snd, pos) => T.rows[snd][pos].peak, gun = T.ownShot;
+    const d25 = (P('click', 'd20') + P('click', 'd30')) / 2;
+    check(P('click', 'd10') >= -25 && P('click', 'd10') <= -19, 'levels: hunter click at 10 m direct -25..-19 dBFS peak (median of 3)', P('click', 'd10'));
+    check(d25 >= -33 && d25 <= -26, 'levels: hunter click at ~25 m about -30 (-33..-26)', +d25.toFixed(1));
+    check(P('click', 'd35') > -38, 'levels: hunter click still clearly present at 35 m of path (> -38 dBFS)', P('click', 'd35'));
+    check(P('step', 'd10') >= -31 && P('step', 'd10') <= -25, 'levels: hunter footfall at 10 m about -28 (-31..-25)', P('step', 'd10'));
+    const others10 = ['click', 'step', 'breath', 'windup', 'strike'].map((k) => P(k, 'd10'));
+    check(['d3', 'd10'].every((d) => P('shriek', d) >= -11 && P('shriek', d) <= -6.5) && P('shriek', 'd10') > Math.max(...others10) + 3 && P('shriek', 'd10') < gun - 4,
+      'levels: shriek within 15 m -11..-6.5 dBFS, the loudest hunter sound there, and under the gunshot', { d3: P('shriek', 'd3'), d10: P('shriek', 'd10'), open15: P('shriek', 'open15'), gun });
+    check(P('shriek', 'd30') > -16 && P('shriek', 'd30') > P('click', 'd3'), 'levels: shriek unmistakable from 30 m (> -16 dBFS, louder than a click at 3 m)', P('shriek', 'd30'));
+    check(P('windup', 'd1') >= -14 && P('windup', 'd1') <= -8, 'levels: attack wind-up tell at contact about -12 (-14..-8)', P('windup', 'd1'));
+    const allHunter = Object.values(T.rows).flatMap((row) => Object.values(row).map((v) => v.peak));
+    check(Math.max(...allHunter) < gun - 1, 'levels: the own gunshot stays the loudest sound (every hunter peak > 1 dB under it)', { maxHunter: Math.max(...allHunter), gun });
+    check(gun < -1, 'levels: own gunshot peak under -1 dBFS', gun);
+    const order = ['d1', 'd3', 'd10', 'd20', 'd30'];
+    const mono = Object.entries(T.rows).every(([, row]) => order.every((d, i) => i === 0 || !row[d] || !row[order[i - 1]] || row[d].peak <= row[order[i - 1]].peak + 1.5));
+    check(mono, 'levels: every hunter sound gets quieter with distance (1.5 dB tolerance)');
+    check(P('click', 'closed15') < P('click', 'open15') - 12 && P('step', 'closed15') < P('step', 'open15') - 12, 'levels: through a closed door everything drops clearly (> 12 dB vs the open doorway at 15 m)', { open: P('click', 'open15'), closed: P('click', 'closed15') });
+    check(P('click', 'closed8') > -46 && T.paths.closed8.closed === 1 && T.paths.closed8.path < 9, 'levels: a click ~8 m behind a closed door stays audible (> -46 dBFS)', { peak: P('click', 'closed8'), path: T.paths.closed8.path });
+    check(P('click', 'd10') > T.ownStep + 10, 'levels: a click at 10 m is well above the own walking footstep', { click: P('click', 'd10'), ownStep: T.ownStep });
+  }
+  if (report['levels-night'] && Number.isFinite(report['levels-night'].ownShot)) {
+    const T = report['levels-night'], all = Object.values(T.rows).flatMap((row) => Object.values(row).map((v) => v.peak));
+    check(Math.max(...all) < T.ownShot, 'levels-night: the own gunshot stays the loudest sound', { maxHunter: Math.max(...all), gun: T.ownShot });
+    check(report.levels && T.ownShot < report.levels.ownShot - 4, 'levels-night: the gunshot is quieter than on full (narrower range)', { night: T.ownShot, full: report.levels && report.levels.ownShot });
+    check(T.rows.click.d1.peak >= T.rows.click.d30.peak && T.rows.shriek.d3.peak >= T.rows.shriek.closed15.peak, 'levels-night: distance and doors still order the levels');
+  }
+
+  // ---------------------------------------------------------- the constant presence
+  const pathAt = (r) => r.probes.filter((p) => p[0] === 'path').map((p) => p[1]);
+  const presenceCurve = (r) => pathAt(r).filter((p, i) => i % 5 === 0).map((p) => ({ t: +p.t.toFixed(1), path: +p.path.toFixed(1), peak: +lvl(r, Math.max(0, p.t - 1), p.t + 1).toFixed(1), rms: +pct(windowRmsDb(r.Ld, r.Rd, sr, Math.max(0, p.t - 1), p.t + 1, 0.1), 0.9).toFixed(1) }));
+  if (args.includes('--probes')) for (const n of ['approach-open', 'approach-door']) if (R[n]) console.log(n, pathAt(R[n]).filter((p, i) => i % 10 === 0).map((p) => `${p.t.toFixed(0)}s ${p.path.toFixed(0)}m ${p.db} ${p.on ? '' : 'OFF'}`).join(' | '));
+  for (const n of ['approach-open', 'approach-door']) if (R[n]) {
+    const r = R[n], cv = presenceCurve(r), probes = pathAt(r).filter((p) => p.on);
+    report[n] = cv;
+    console.log(`   ${n} (path peak/p90 rms): ` + cv.map((x) => `${x.path}m ${x.peak}/${x.rms}`).join(' | '));
+    // level by path bins: energy over the whole time the hunter spent in each bin
+    const bins = [[35, 28], [28, 21], [21, 14], [14, 7], [7, 2]].map(([hi, lo]) => {
+      const ts = probes.filter((p) => p.path <= hi + 0.01 && p.path > lo).map((p) => p.t);
+      if (!ts.length) return null;
+      const a = Math.floor(Math.min(...ts) * sr), b = Math.floor((Math.max(...ts) + 0.1) * sr);
+      return { bin: `${hi}-${lo}`, rmsDb: +db((energy(r.Ld, a, b) + energy(r.Rd, a, b)) / (2 * Math.max(1, b - a))).toFixed(1) };
+    }).filter(Boolean);
+    const rising = bins.every((x, i) => i === 0 || x.rmsDb > bins[i - 1].rmsDb + 1.5);
+    check(bins.length === 5 && rising, `${n}: the presence rises steadily as it closes (RMS by path bin 35-28-21-14-7-2 m, each > 1.5 dB over the last)`, bins);
+    const at = (m) => { const p = probes.find((x) => x.path <= m); return p ? lvl(r, Math.max(0, p.t - 1), p.t + 1) : -240; };
+    check(at(30) > -45, `${n}: presence above -45 dBFS (peak, 2 s) by 30 m of path`, +at(30).toFixed(1));
+    check(at(10) > -26, `${n}: presence above -26 dBFS (peak, 2 s) by 10 m of path`, +at(10).toFixed(1));
+    check(at(30) < at(10) - 8, `${n}: far is clearly fainter than near (30 m > 8 dB under 10 m)`, { at30: +at(30).toFixed(1), at10: +at(10).toFixed(1) });
+    check(r.voicesEnd.voices === 0 && r.voicesEnd.headVoices === 0, `${n}: no voice left playing`, r.voicesEnd);
+  }
+  if (R['presence-listen']) {
+    const r = R['presence-listen'], m = Object.fromEntries(r.marks);
+    const W = (a, b) => windowRmsDb(r.Ld, r.Rd, sr, a, b, 0.05);
+    const before = pct(W(1, m.listen), 0.5), silent = Math.max(...W(m.listen + 0.5, m.resume - 0.05)), after = pct(W(m.resume + 1, m.resume + 3.5), 0.5);
+    if (args.includes('--probes')) console.log('   silence windows', W(m.listen, m.resume).map((x) => x.toFixed(0)).join(' '));
+    const states = r.probes.filter((p) => p[0] === 'presence').map((p) => p[1]);
+    report.presenceListen = { beforeMedianDb: +before.toFixed(1), silentMaxDb: +silent.toFixed(1), afterMedianDb: +after.toFixed(1) };
+    check(silent < -70, 'presence: drops below -70 dBFS (every 50 ms window) within 0.5 s of listening-stop, and stays there while it listens', report.presenceListen);
+    check(before > -60 && after > -60 && Math.abs(after - before) < 10, 'presence: audible while it walks, and returns when it moves again', report.presenceListen);
+    check(states.filter((x) => x.t > m.listen + 0.05 && x.t < m.resume).every((x) => !x.on) && states.filter((x) => x.t > m.resume + 0.2).every((x) => x.on), 'presence: the gate follows the rule (off while listening, on once moving)');
+  }
+  if (R['presence-circle']) {
+    const r = R['presence-circle'], az = [], ild = [];
+    for (const [k, v] of r.probes) if (k === 'az' && v.t > 1) { const a = Math.floor((v.t - 0.25) * sr), b = a + Math.floor(0.5 * sr); az.push(v.az); ild.push(db(energy(band(r.Rd, 300, 6000), a, b)) - db(energy(band(r.Ld, 300, 6000), a, b))); }
+    const c = corr(az, ild);
+    let same = 0, n = 0; for (let i = 0; i < az.length; i++) if (Math.abs(az[i]) > 0.5) { n++; if (Math.sign(az[i]) === Math.sign(ild[i])) same++; }
+    report.presenceIld = { corr: +c.toFixed(3), maxAbsDb: +Math.max(...ild.map(Math.abs)).toFixed(1), sideAgree: `${same}/${n}` };
+    check(c > 0.8 && same / n > 0.9, 'presence loop: ILD (300-6000 Hz, R-L) tracks sin(azimuth) circling at 8 m (corr > 0.8, side right > 90%)', report.presenceIld);
+  }
+  if (R.fatigue) {
+    const r = R.fatigue, m = r.marks.filter(([l]) => l === 'shot').map(([, t]) => t), d = r.probes.filter((p) => p[0] === 'duck').map((p) => p[1]);
+    if (args.includes("--probes")) console.log("   ducks", d.filter((x) => x.t > 5.4 && x.t < 6.2).map((x) => `${x.t.toFixed(2)}:${x.world}/${x.hunter}`).join(" "));
+    const per = m.map((t0) => {
+      const win = d.filter((x) => x.t >= t0 && x.t < t0 + 2);
+      const deepW = Math.min(...win.map((x) => x.world)), deepH = Math.min(...win.map((x) => x.hunter));
+      const under1 = win.filter((x) => x.world < -1).map((x) => x.t);
+      return { world: deepW, hunter: deepH, longSec: under1.length ? +(Math.max(...under1) - Math.min(...under1) + 1 / 60).toFixed(2) : 0, lpHz: Math.min(...win.map((x) => x.worldLP)) };
+    });
+    report.fatigue = per;
+    check(per.length === 4 && per.every((x) => x.world <= -6 && x.world >= -10), 'ear fatigue: each shot (2.5 s apart) ducks the world 6..10 dB (no deafening build-up)', per.map((x) => x.world));
+    check(per.every((x) => x.hunter > x.world * 0.6), 'ear fatigue: the hunter bus is ducked clearly less than the world', per.map((x) => [x.world, x.hunter]));
+    check(per.every((x) => x.longSec <= 0.5), 'ear fatigue: the duck (deeper than 1 dB) lasts at most 0.5 s', per.map((x) => x.longSec));
+    check(d.every((x, i) => i === 0 || x.world >= d[i - 1].world - 9.5), 'ear fatigue: no glitch (the duck never jumps deeper than its own ramp in one frame)');
+  }
+  if (R['test-hunter']) {
+    const r = R['test-hunter'], m = Object.fromEntries(r.marks);
+    const pL = lvl(r, m.test, m.test + 2.1), pR = lvl(r, m.test + 2.2, m.test + 4.4);
+    const bR = band(r.Rd, 1000, 8000), bL = band(r.Ld, 1000, 8000);
+    const ild = (a, b) => db(energy(bR, a * sr, b * sr)) - db(energy(bL, a * sr, b * sr));
+    const iL = ild(m.test, m.test + 2.15), iR = ild(m.test + 2.2, m.test + 4.4);
+    report.testHunter = { peakLeftPhase: +pL.toFixed(1), peakRightPhase: +pR.toFixed(1), ildLeftPhase: +iL.toFixed(1), ildRightPhase: +iR.toFixed(1) };
+    check(iL < -3 && iR > 3, 'test "it, ten metres away": left first, then right (ILD 1-8 kHz > 3 dB each way)', report.testHunter);
+    const pGame = lvl(r, m.game, m.game + 2.5);
+    report.testHunter.gamePeak = +pGame.toFixed(1);
+    check(Math.abs(pL - pGame) < 4, 'test "it, ten metres away": as loud as the Auditor clicking 10 m to the side in game (peaks within 4 dB)', { test: +pL.toFixed(1), game: +pGame.toFixed(1) });
+    check(r.voicesEnd.voices === 0, 'test-hunter: no voice leak', r.voicesEnd);
+  }
+  if (R.world) {
+    const r = R.world, m = Object.fromEntries(r.marks);
+    const hfArc = rmsDb(r, m.relay + 0.15, m.relay + 0.9, 3000, 9000).both, hfAfter = rmsDb(r, m.relay + 1.6, m.relay + 2.4, 3000, 9000).both;
+    const hum = rmsDb(r, m.relay + 1.5, m.relay + 2.4, 80, 450).both;
+    report.relay = { arcHfDb: +hfArc.toFixed(1), afterHfDb: +hfAfter.toFixed(1), humDb: +hum.toFixed(1) };
+    check(hfArc > -58 && hfArc > hfAfter + 10, 'relay thrown: an arcing crackle for about a second after the clunk (3-9 kHz, > 10 dB over after it)', report.relay);
+    check(hum > -50, 'relay thrown: the hum is clearly audible in the room afterwards (80-450 Hz RMS > -50 dBFS)', report.relay.humDb);
+  }
+
   check(consoleErrors.length === 0, 'no console errors/warnings in the harness page', consoleErrors.slice(0, 5));
 
   // ------------------------------------------------------------ files
@@ -385,6 +519,8 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
       'anechoic.wav': cat(['anechoic']), 'charge.wav': cat(['charge']), 'reload.wav': cat(['reload']), 'world.wav': cat(['world']),
       'beacons.wav': cat(['beacon-5m', 'beacon-12m', 'beacon-25m', 'beacon-door-open', 'beacon-door-closed', 'beacon-throw', 'lift-chime']),
       'death-win-mid.wav': cat(['death-mid', 'win-mid']),
+      'hunter-approach-open.wav': cat(['approach-open-mix']), 'hunter-approach-presence-open.wav': cat(['approach-open']), 'hunter-approach-presence-doorway.wav': cat(['approach-door']),
+      'hunter-presence-listening.wav': cat(['presence-listen']), 'hunter-levels.wav': cat(['levels']), 'test-it-ten-metres.wav': cat(['test-hunter']), 'ear-fatigue.wav': cat(['fatigue']),
       'nav-touch.wav': cat(['nav-wall-slide', 'nav-bump', 'nav-free']),
       'nav-doorway-open-vs-closed.wav': cat(['nav-door-open', 'nav-door-closed']),
       'step-echo-by-room.wav': cat(['echo-records', 'echo-spine', 'echo-machine_hall']),
@@ -397,6 +533,12 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     spec('spec-hunter-click.png', 'click-circle', 0.38, 0.52, 256);
     if (R.charge) { const m = Object.fromEntries(R.charge.marks); spec('spec-shriek.png', 'charge', m.shriek - 0.1, m.shriek + 1.6); spec('spec-charge-sequence.png', 'charge', 0, 15); }
     spec('spec-footsteps.png', 'footsteps', 0, 17);
+    spec('spec-approach-open.png', 'approach-open-mix', 0, R['approach-open-mix'] ? R['approach-open-mix'].Ld.length / sr : 1);
+    spec('spec-presence-listening.png', 'presence-listen', 0, 12);
+    if (R.charge) { const m = Object.fromEntries(R.charge.marks); spec('spec-kill.png', 'charge', m.windup - 0.2, m.strike + 0.5, 1024); }
+    if (R.world) { const m = Object.fromEntries(R.world.marks); spec('spec-relay-thrown.png', 'world', m.relay - 0.1, m.relay + 3); }
+    if (R.charge) { const m = Object.fromEntries(R.charge.marks); for (const [f, a, b] of [['hunter-shriek.wav', m.shriek - 0.2, m.shriek + 2], ['hunter-kill.wav', m.windup - 1.5, m.strike + 2.5]]) { const i0 = Math.floor(a * sr), i1 = Math.floor(b * sr); writeWav(path.join(OUT, f), R.charge.Ld.slice(i0, i1), R.charge.Rd.slice(i0, i1), sr); } }
+    if (R.world) { const m = Object.fromEntries(R.world.marks); const i0 = Math.floor((m.relay - 0.2) * sr), i1 = Math.floor((m.relay + 4) * sr); writeWav(path.join(OUT, 'relay-thrown.wav'), R.world.Ld.slice(i0, i1), R.world.Rd.slice(i0, i1), sr); }
     spec('spec-reload.png', 'reload', 0, 9);
     fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
     console.log('wrote', OUT);

@@ -16,7 +16,7 @@ import { objectiveItems } from './coach';
 import { forgetControl, rangeField, settingsPanel, toggleField } from './controls';
 import { fmtTime, focusables, focusFirst, h, menuKeys } from './dom';
 import { Hud } from './hud';
-import { playStereoCheck, playTestShot } from './sound-check';
+import { playStereoCheck, playTestHunter, playTestShot } from './sound-check';
 import { TitleTrace } from './title-trace';
 
 type View = 'gate' | 'title' | 'settings' | 'brief' | 'pause' | 'pause-settings' | 'dead' | 'won' | 'fatal' | null;
@@ -90,7 +90,8 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
     syncAll();
     handlers.onSettings({ ...settings });
   };
-  const testSound = (): void => { if (!handlers.onTestSound?.()) playTestShot(settings.masterVolume); };
+  const testSound = (): void => { if (!handlers.onTestSound?.('gunshot')) playTestShot(settings.masterVolume); };
+  const testHunter = (): void => { if (!handlers.onTestSound?.('hunter')) playTestHunter(settings.masterVolume); };
   const stereoCheck = (b: HTMLButtonElement, ears?: [HTMLElement, HTMLElement]): void => {
     const label = b.textContent;
     const ok = playStereoCheck(settings.masterVolume, (side) => {
@@ -109,6 +110,8 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   lrBtn.addEventListener('click', () => stereoCheck(lrBtn, [earL, earR]));
   const shotBtn = h('button', { class: 'small', type: 'button', text: 'Play gunshot level' });
   shotBtn.addEventListener('click', testSound);
+  const itBtn = h('button', { class: 'small', type: 'button', text: 'Play: it, ten metres away' });
+  itBtn.addEventListener('click', testHunter);
   const gateGo = btn('I understand. Continue', () => {
     if (gateRequired) acknowledgeWarnings();
     setView('title');
@@ -130,7 +133,8 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
       h('h3', { text: 'Volume' }),
       h('p', { text: 'Set a safe level now, before the first shot. The test is as loud as your own gunshot, the loudest sound in the game.' }),
       gateVol.el,
-      h('div', { class: 'row' }, shotBtn)),
+      h('div', { class: 'row' }, shotBtn, itBtn),
+      h('p', { class: 'hint', text: 'Set the volume so you can clearly hear it, ten metres away (left, then right). The gunshot will be much louder.' })),
     menu(gateGo)));
 
   // ------------------------------------------------------------ title

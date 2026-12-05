@@ -34,6 +34,62 @@ export function outputGain(perceived: number, range: DynamicRange = 'full'): num
   return dbToLin(outputDb(perceived, range));
 }
 
+/**
+ * The hunter's own curve (presentation only: the sim's loudness values, which drive the hunter's hearing and the
+ * bots, are untouched). The global curve above is set by the player's gunshot, which put everything the Auditor
+ * does near the noise floor (a click at 10 m came out ~34 dB under the shot). The player tracks it by ear, so its
+ * class has a steeper, louder curve: near 1:1 in the far field (distance is audible as level), compressive near,
+ * and capped well under the gunshot.
+ *   full : 30 dB -> -41 dBFS, 55 dB -> -20, 85 dB -> -10, cap -8 (the gunshot is -3)
+ *   night: the same shape squeezed toward -23 dBFS, cap -17 (night's compressor adds make-up gain after this)
+ */
+export function hunterOutputDb(perceived: number, range: DynamicRange = 'full'): number {
+  const p = perceived;
+  let o: number;
+  if (p < 30) o = -41.25 - (30 - p) * 1.3;
+  else if (p < 55) o = -20 - (55 - p) * 0.85;
+  else o = -20 + (p - 55) * 0.4;
+  if (o > -11) o = -11 + (o + 11) * 0.35;
+  o = Math.min(-8, o);
+  if (range === 'night') return Math.min(-17, -23 + (o + 22) * 0.6);
+  return o;
+}
+export function hunterOutputGain(perceived: number, range: DynamicRange = 'full'): number {
+  if (!Number.isFinite(perceived) || perceived < PLAY_FLOOR_DB) return 0;
+  return dbToLin(hunterOutputDb(perceived, range));
+}
+
+/**
+ * Presentation offsets (dB, added to the PERCEIVED level before the hunter curve) per hunter sound. The sim keeps
+ * its footsteps 20 dB under its clicks (that is what the Auditor's hearing and the bots use); a player still needs
+ * to hear the steps of something walking 10 m away, so the presentation lifts them.
+ */
+export const HUNTER_PRESENT_DB: Readonly<Record<string, number>> = {
+  'hunter-click': 4, 'hunter-step': 11, 'hunter-breath': 14, 'hunter-shriek': -14, 'hunter-strike': -16,
+  'hunter-windup': -17, 'hunter-stagger': -8, 'hunter-joint': 12, 'hunter-skin': 12, 'flesh-hit': -6,
+};
+
+/**
+ * The constant presence (signature loop): its level by path length is the gradient the player reads. It is louder
+ * than physics near and fades steeply far (an extra expansion on top of the hunter curve), audible to ~40 m of path.
+ * PRESENCE_DB is its loudness at 1 m (presentation only; never a sim sound).
+ */
+export const PRESENCE = { db: 75, ref: 52, k: 0.55, capDb: -13 } as const;
+export function presenceOutputDb(perceived: number, range: DynamicRange = 'full'): number {
+  const o = hunterOutputDb(perceived, range) + PRESENCE.k * (perceived - PRESENCE.ref);
+  return Math.min(range === 'night' ? PRESENCE.capDb - 6 : PRESENCE.capDb, o);
+}
+/** brightness of the presence by distance: dark and low far away, full and wet close */
+export function presenceCutoff(pathLength: number): number {
+  const u = clamp((pathLength - 2) / 38, 0, 1);
+  return 9000 * Math.pow(500 / 9000, Math.pow(u, 0.7));
+}
+/** the near detail layer (wet throat, saliva, skin): 0 beyond ~18 m, 1 within ~3 m */
+export function presenceDetail(pathLength: number): number {
+  const u = clamp((18 - pathLength) / 15, 0, 1);
+  return u * u * (3 - 2 * u);
+}
+
 /** occlusion 0..1 (+ path length) -> low-pass cutoff in Hz */
 export function occlusionCutoff(occlusion: number, pathLength: number, closedDoors: number): number {
   const o = clamp(occlusion, 0, 1);

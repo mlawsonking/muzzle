@@ -122,7 +122,204 @@ function stepEchoScene(x: number, z: number, yaw: number): Scene {
   };
 }
 
+// ------------------------------------------------------------------ the level table (mix a human can play by)
+/** listener in the Spine facing east; the hunter in the Spine (direct) or in the Galley (through d_galley_spine) */
+const LEVEL_LISTENER = { x: 12, z: 27.5 };
+const DOOR_LISTENER = { x: 35, z: 27.5 };
+/** near: only the click and the step are measured there; lx/lz: listener position for a door case */
+export const LEVEL_POSITIONS: Array<{ key: string; hx: number; hz: number; door?: 'open' | 'closed'; near?: boolean; lx?: number; lz?: number }> = [
+  { key: 'd1', hx: 13.1, hz: 27.5 }, { key: 'd3', hx: 15, hz: 27.5 }, { key: 'd10', hx: 22, hz: 27.5 }, { key: 'd20', hx: 32, hz: 27.5 }, { key: 'd30', hx: 42, hz: 27.5 }, { key: 'd35', hx: 47, hz: 27.5, near: true },
+  { key: 'open15', hx: 26, hz: 20.5, door: 'open' }, { key: 'closed15', hx: 26, hz: 20.5, door: 'closed' },
+  { key: 'closed8', hx: 26, hz: 22.3, door: 'closed', near: true, lx: 29.5, lz: 27.0 },
+];
+export const LEVEL_SOUNDS = ['click', 'step', 'breath', 'windup', 'strike', 'shriek'] as const;
+const SLOT = 2.5, SHRIEK_SLOT = 4.0;
+function levelSlots(): Array<{ pos: number; snd: string; t0: number; t1: number }> {
+  const out: Array<{ pos: number; snd: string; t0: number; t1: number }> = [];
+  let t = 0.5;
+  LEVEL_POSITIONS.forEach((p, i) => {
+    for (const s of LEVEL_SOUNDS) {
+      if (p.near && s !== 'click' && s !== 'step') continue;
+      const len = s === 'shriek' ? SHRIEK_SLOT : SLOT;
+      out.push({ pos: i, snd: s, t0: t, t1: t + len }); t += len;
+    }
+  });
+  return out;
+}
+function levelsScene(presence: boolean): Scene {
+  const slots = levelSlots();
+  const tEnd = slots[slots.length - 1]!.t1;
+  let cur = -1;
+  return {
+    // + own footsteps (walking) and one own gunshot at the end
+    dur: tEnd + 6.5, layers: { ...CLEAN, presence, body: false },
+    setup(w) { openDoor(w, 'd_mess_galley', false); place(w, LEVEL_LISTENER.x, LEVEL_LISTENER.z, -Math.PI / 2); placeHunter(w, 15, 27.5, Math.PI / 2, 'roam'); },
+    frame(c) {
+      const w = c.world;
+      const ev: SimEvent[] = [];
+      const si = slots.findIndex((s) => c.t >= s.t0 && c.t < s.t1);
+      if (si >= 0) {
+        const s = slots[si]!, p = LEVEL_POSITIONS[s.pos]!;
+        if (si !== cur) {
+          cur = si;
+          if (p.door) { openDoor(w, 'd_galley_spine', p.door === 'open'); place(w, p.lx ?? DOOR_LISTENER.x, p.lz ?? DOOR_LISTENER.z, -Math.PI / 2); }
+          else { openDoor(w, 'd_galley_spine', false); place(w, LEVEL_LISTENER.x, LEVEL_LISTENER.z, -Math.PI / 2); }
+          ev.push(...placeHunter(w, p.hx, p.hz, Math.PI / 2, 'roam'));
+          const h = w.hunters[0]!; h.vel = { x: 0, z: 1.5 }; (h as unknown as { moveSpeed: number }).moveSpeed = 1.5;
+          c.mark(`slot:${p.key}:${s.snd}`);
+          const pr = propagate(w, { id: -1, kind: 'hunter-click', pos: { x: p.hx, y: 2.2, z: p.hz }, loudness: 74, time: w.time, source: 'hunter', sourceId: 'auditor', roomId: roomAt(w.level, { x: p.hx, z: p.hz })?.id ?? null }, { x: w.player.pos.x, y: w.player.eyeHeight, z: w.player.pos.z });
+          c.probe('path', { key: p.key, path: +pr.pathLength.toFixed(1), perceived: +pr.perceivedLoudness.toFixed(1), closed: pr.closedDoors, direct: pr.direct });
+        }
+        // three clicks per click slot (a click's peak varies by variant: the table takes the median)
+        if (s.snd === 'click' && (Math.abs(c.t - (s.t0 + 1.05)) < 0.5 / FPS || Math.abs(c.t - (s.t0 + 1.85)) < 0.5 / FPS)) ev.push(sound(w, 'hunter-click', { x: p.hx, y: 2.2, z: p.hz }, 74, 'hunter'));
+        if (Math.abs(c.t - (s.t0 + 0.25)) < 0.5 / FPS) {
+          const hp = { x: p.hx, y: 2.2, z: p.hz };
+          if (s.snd === 'click') ev.push(sound(w, 'hunter-click', hp, 74, 'hunter'));
+          if (s.snd === 'step') c.probe('step-at', c.t);
+          if (s.snd === 'step') ev.push(sound(w, 'hunter-step', { ...hp, y: 0 }, 54, 'hunter'));
+          if (s.snd === 'breath') ev.push(sound(w, 'hunter-breath', hp, 44, 'hunter'));
+          if (s.snd === 'shriek') ev.push(sound(w, 'hunter-shriek', hp, 108, 'hunter'));
+          if (s.snd === 'strike') ev.push(sound(w, 'hunter-strike', { ...hp, y: 1.4 }, 90, 'hunter'));
+          if (s.snd === 'windup') ev.push({ type: 'hunter-attack-windup', tick: w.tick, hunterId: w.hunters[0]!.id });
+        }
+        return { events: ev };
+      }
+      if (c.t >= tEnd && cur !== -2) { cur = -2; openDoor(w, 'd_galley_spine', false); place(w, LEVEL_LISTENER.x, LEVEL_LISTENER.z, -Math.PI / 2); ev.push(...placeHunter(w, 1.5, 27.5, 0, 'dormant')); c.mark('own-steps'); }
+      if (c.t >= tEnd + 0.3 && c.t < tEnd + 3.3) return { input: { moveZ: 1 }, events: ev };
+      if (at(tEnd + 4.3, c)) { c.mark('own-shot'); return { input: { fire: true }, events: ev }; }
+      return { input: {}, events: ev };
+    },
+  };
+}
+
+// ------------------------------------------------------------------ the constant presence
+type HunterExt = { moveSpeed?: number; posture?: string };
+/** position along a polyline at distance s */
+function along(pts: Array<[number, number]>, s: number): [number, number] {
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1]!, [bx, bz] = pts[i]!, L = Math.hypot(bx - ax, bz - az);
+    if (s <= L) return [ax + (bx - ax) * s / L, az + (bz - az) * s / L];
+    s -= L;
+  }
+  return pts[pts.length - 1]!;
+}
+function hunterPath(w: World): number {
+  const h = w.hunters[0]!;
+  const ev: SoundEvent = { id: -1, kind: 'hunter-breath', pos: { x: h.pos.x, y: 2.1, z: h.pos.z }, loudness: 40, time: w.time, source: 'hunter', sourceId: 'auditor', roomId: roomAt(w.level, h.pos)?.id ?? null };
+  return propagate(w, ev, { x: w.player.pos.x, y: w.player.eyeHeight, z: w.player.pos.z }).pathLength;
+}
+/** the hunter walks a polyline at `speed` (m/s), presence only (or the full mix: steps and clicks too) */
+function approachScene(pts: Array<[number, number]>, listener: [number, number, number], speed: number, mix: boolean, setupDoors?: (w: World) => void): Scene {
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+  const walk = len / speed;
+  let stepAcc = 0;
+  return {
+    dur: walk + 3.5, layers: { ...CLEAN, presence: true },
+    setup(w) { setupDoors?.(w); place(w, listener[0], listener[1], listener[2]); placeHunter(w, pts[0]![0], pts[0]![1], 0, 'investigate'); },
+    frame(c) {
+      const w = c.world, h = w.hunters[0]!;
+      const t = Math.max(0, c.t - 0.5);
+      const moving = c.t > 0.5 && t < walk;
+      const [x, z] = along(pts, Math.min(len, t * speed));
+      const ev = placeHunter(w, x, z, 0);
+      if (!moving) h.vel = { x: 0, z: 0 };
+      (h as unknown as HunterExt).moveSpeed = moving ? speed : 0;
+      (h as unknown as HunterExt).posture = 'upright';
+      if (c.k % 6 === 0) { const d = c.audio.getDebugInfo(); c.probe('path', { t: c.t, path: hunterPath(w), db: d.presence?.[0]?.db ?? -200, on: d.presence?.[0]?.on ?? false }); }
+      if (mix && moving) {
+        stepAcc += speed / FPS;
+        if (stepAcc > 0.65) { stepAcc = 0; ev.push(sound(w, 'hunter-step', { x, y: 0, z }, 54 - 6, 'hunter')); }
+        if (every(2.3, c, 1)) ev.push(sound(w, 'hunter-click', { x, y: 2.2, z }, 74, 'hunter'));
+      }
+      return { events: ev };
+    },
+  };
+}
+const SPINE_APPROACH: Array<[number, number]> = [[47, 27.5], [14, 27.5]];
+const HALL_APPROACH: Array<[number, number]> = [[69, 12.5], [54, 25.5], [54, 27.5], [42, 27.5]];
+
 const SCENES: Record<string, () => Scene> = {
+  /** the level table: every hunter sound at 3/10/20/30 m direct and 15 m through an open / a closed door, then own steps and a shot */
+  levels: () => levelsScene(false),
+  'levels-night': () => ({ ...levelsScene(false), settings: { dynamicRange: 'night' } }),
+  /** the constant presence: the hunter walks from 35 m to 2 m down the Spine (presence only / full mix) */
+  'approach-open': () => approachScene(SPINE_APPROACH, [12, 27.5, -Math.PI / 2], 1.5, false),
+  'approach-open-mix': () => approachScene(SPINE_APPROACH, [12, 27.5, -Math.PI / 2], 1.5, true),
+  /** ... and from the far end of the Machine Hall through its doorway into the Spine (presence only) */
+  'approach-door': () => approachScene(HALL_APPROACH, [40, 27.5, -Math.PI / 2], 1.5, false, (w) => { openDoor(w, 'd_hall_coolant', false); }),
+  /** the one rule: walking at ~14 m, `listening-stop` at 4 s (stands, dish up), `listening-resume` at 8 s, walks on */
+  'presence-listen': () => {
+    let x = 30;
+    return {
+      dur: 12, layers: { ...CLEAN, presence: true },
+      setup(w) { place(w, 12, 27.5, -Math.PI / 2); placeHunter(w, x, 27.5, 0, 'roam'); },
+      frame(c) {
+        const w = c.world, h = w.hunters[0]!;
+        const ev: SimEvent[] = [];
+        const listening = c.t >= 4 && c.t < 8;
+        if (at(4, c)) { c.mark('listen'); ev.push({ type: 'hunter-cue', tick: w.tick, hunterId: h.id, cue: 'listening-stop' }); }
+        if (at(8, c)) { c.mark('resume'); ev.push({ type: 'hunter-cue', tick: w.tick, hunterId: h.id, cue: 'listening-resume' }); }
+        const sp = listening ? 0 : 1.2;
+        x -= sp / FPS * 0.5; // drifts slowly so the path stays ~14-18 m
+        ev.push(...placeHunter(w, x, 27.5, 0));
+        if (listening) h.vel = { x: 0, z: 0 };
+        (h as unknown as HunterExt).moveSpeed = sp;
+        (h as unknown as HunterExt).posture = listening ? 'listening' : 'upright';
+        if (c.k % 6 === 0) { const d = c.audio.getDebugInfo(); c.probe('presence', { t: c.t, on: d.presence?.[0]?.on ?? false, db: d.presence?.[0]?.db ?? -200, path: hunterPath(w) }); }
+        return { events: ev };
+      },
+    };
+  },
+  /** the presence loop circling the listener at 8 m (moving): ILD must follow azimuth */
+  'presence-circle': () => ({
+    dur: 13, layers: { ...CLEAN, presence: true },
+    setup(w) { place(w, 61, 19.5, 0); placeHunter(w, 61, 11.5, 0, 'investigate'); },
+    frame(c) {
+      const ang = (Math.max(0, c.t - 0.5) / 12) * Math.PI * 2;
+      const hx = 61 + 8 * Math.sin(ang), hz = 19.5 - 8 * Math.cos(ang);
+      const ev = placeHunter(c.world, hx, hz, 0);
+      (c.world.hunters[0] as unknown as HunterExt).moveSpeed = 2 * Math.PI * 8 / 12;
+      if (c.k % 6 === 0) c.probe('az', { t: c.t, az: Math.sin(ang) });
+      return { events: ev };
+    },
+  }),
+  /** ear fatigue: a relay humming (world bus), the hunter's presence at 10 m (its bus); four shots 2.5 s apart */
+  fatigue: () => ({
+    dur: 13, layers: { ...CLEAN, presence: true },
+    setup(w) { place(w, 64.55, 15.5, -Math.PI / 2); const r = w.relays.find((x) => x.id === 'relay_east')!; r.thrown = true; r.thrownAt = -10; placeHunter(w, 58, 22, 0, 'roam'); },
+    frame(c) {
+      const h = c.world.hunters[0]!;
+      const ev = placeHunter(c.world, 58 + 0.3 * Math.sin(c.t), 22, 0);
+      (h as unknown as HunterExt).moveSpeed = 1.0;
+      const d = c.audio.getDebugInfo();
+      c.probe('duck', { t: c.t, ...d.ducks });
+      for (const ts of [3, 5.5, 8, 10.5]) if (at(ts, c)) { c.mark('shot'); return { input: { fire: true }, events: ev }; }
+      return { input: {}, events: ev };
+    },
+  }),
+  /** the gate's quiet calibration (playTestSound('hunter')) */
+  'test-hunter': () => ({
+    dur: 8, layers: CLEAN,
+    setup(w) { place(w, 61, 25, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      if (at(0.3, c)) { c.mark('test'); c.audio.playTestSound?.('hunter'); }
+      // then the same thing in game: the Auditor clicking 10 m to the left (Machine Hall)
+      if (at(5.0, c)) { c.mark('game'); return { events: placeHunter(c.world, 61, 15, 0, 'roam') }; }
+      for (const ts of [5.2, 5.9, 6.6]) if (at(ts, c)) return { events: [sound(c.world, 'hunter-click', { x: 61, y: 2.2, z: 15 }, 74, 'hunter')] };
+    },
+  }),
+  'levels-own-night': () => ({ ...SCENES['levels-own']!(), settings: { dynamicRange: 'night' } }),
+  /** the references: the player's own walking footsteps (concrete, Spine) and own gunshot */
+  'levels-own': () => ({
+    dur: 6, layers: { ...CLEAN, body: true },
+    setup(w) { place(w, LEVEL_LISTENER.x, LEVEL_LISTENER.z, -Math.PI / 2); teleportHunter(w, 1.5, 27.5); },
+    frame(c) {
+      if (at(0.2, c)) c.mark('own-steps');
+      if (c.t > 0.3 && c.t < 3.3) return { input: { moveZ: 1 } };
+      if (at(4.3, c)) { c.mark('own-shot'); return { input: { fire: true } }; }
+      return { input: {} };
+    },
+  }),
   /** strafe left into the Spine's north wall (a bump), then walk east pressed against it (a scuff, on the left) */
   'nav-wall-slide': () => ({
     dur: 7.5, layers: NAV_ONLY,
@@ -401,7 +598,7 @@ async function render(name: string): Promise<RenderResult> {
         const world = sctx.world;
         // the scene scripts the hunter: keep the sim from integrating/stepping it on its own
         const h = world.hunters[0]!;
-        const keep = { pos: { ...h.pos }, prevPos: { ...h.prevPos }, vel: { ...h.vel }, facing: h.facing, roomId: h.roomId, mode: h.mode };
+        const keep = { pos: { ...h.pos }, prevPos: { ...h.prevPos }, vel: { ...h.vel }, facing: h.facing, roomId: h.roomId, mode: h.mode, moveSpeed: h.moveSpeed, posture: h.posture };
         const evs = (world.phase === 'playing' ? step(world, makeInput(out.input ?? {})) : []).filter((e) => !(e.type === 'sound' && e.sound.source === 'hunter') && e.type !== 'hunter-mode');
         Object.assign(h, keep);
         const extra = [...(out.events ?? []), ...(name === 'charge' ? chargeTail(sctx) : [])];

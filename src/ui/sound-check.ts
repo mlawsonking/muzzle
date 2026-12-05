@@ -1,7 +1,8 @@
 /**
  * Pre-play sound checks with a private, lazily created AudioContext:
  *  - a left/right tone check (one ear, then the other)
- *  - a gunshot-level test burst, so the player sets a safe volume before the first real shot.
+ * *  - a gunshot-level test burst, so the player sets a safe volume before the first real shot.
+ *  - the quiet one: the hunter ten metres away, so the player sets a volume at which it can be tracked.
  * The game's audio engine may provide a faithful test shot (AudioEngine.playTestSound); this is the fallback.
  */
 let ctx: AudioContext | null = null;
@@ -98,5 +99,42 @@ export function playTestShot(volume: number): boolean {
   src.start(t);
   o.start(t);
   o.stop(t + 0.25);
+  return true;
+}
+
+/**
+ * Fallback for the quiet calibration when the game's engine is unavailable: a dry double click and a low breath,
+ * hard left then hard right, at about the level the Auditor's click reaches from ten metres (~-22 dBFS peak,
+ * ~20 dB under the gunshot check). The engine's own version (playTestSound('hunter')) is the faithful one.
+ */
+export function playTestHunter(volume: number): boolean {
+  const ac = audio();
+  if (!ac) return false;
+  const v = Math.max(0, Math.min(1, volume));
+  const sr = ac.sampleRate;
+  const len = Math.floor(sr * 1.9);
+  const buf = ac.createBuffer(1, len, sr);
+  const d = buf.getChannelData(0);
+  let seed = 424242;
+  const rnd = (): number => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed / 4294967296) * 2 - 1; };
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    // a slow wet breath: low-passed noise with a swelling envelope
+    lp += 0.04 * (rnd() - lp);
+    d[i] = lp * 0.9 * Math.sin(Math.PI * Math.min(1, t / 1.9)) * 0.25;
+  }
+  for (const t0 of [0.35, 0.95, 1.45]) for (const off of [0, 0.014]) {
+    const i0 = Math.floor((t0 + off) * sr);
+    for (let k = 0; k < 220 && i0 + k < len; k++) d[i0 + k] = d[i0 + k]! + (off ? 0.6 : 1) * rnd() * Math.exp(-k / 25);
+  }
+  const peak = 0.079 * v; // -22 dBFS at full volume
+  [-1, 1].forEach((pan, i) => {
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const g = ac.createGain(); g.gain.value = peak;
+    const p = ac.createStereoPanner(); p.pan.value = pan * 0.8;
+    src.connect(g).connect(p).connect(ac.destination);
+    src.start(ac.currentTime + 0.03 + i * 2.2);
+  });
   return true;
 }

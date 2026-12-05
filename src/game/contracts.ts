@@ -32,8 +32,9 @@ export interface AudioEngine {
   /** OPTIONAL (additive): game paused (menus) or unpaused; the sim is frozen while paused. */
   setPaused?(paused: boolean): void;
   /** OPTIONAL (additive): play one gunshot at the level a shot is heard by the shooter (with the current masterVolume), for the
-   *  pre-play volume check. Called from a gesture, after resume(). If absent the UI synthesises its own approximation. */
-  playTestSound?(): void;
+   *  pre-play volume check. Called from a gesture, after resume(). If absent the UI synthesises its own approximation.
+   *  `kind` (additive): 'hunter' plays the Auditor's click and presence at its real in-game 10 m level instead. */
+  playTestSound?(kind?: 'gunshot' | 'hunter'): void;
   /** OPTIONAL (additive): shown in the ?debug=1 overlay (F3). Keep it cheap; called ~4x per second. */
   getDebugInfo?(): Record<string, unknown> | string;
 }
@@ -51,7 +52,7 @@ export interface UIHandlers {
   onForgetMemory?(): void;
   onToggleFullscreen?(): void;
   /** play the gunshot-level test sound through the game's audio engine; return false to let the UI synthesise one */
-  onTestSound?(): boolean;
+  onTestSound?(kind?: 'gunshot' | 'hunter'): boolean;
 }
 /** OPTIONAL (additive) out-of-band notices from the game to the UI. */
 export type UINotice =

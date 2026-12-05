@@ -1,10 +1,581 @@
 {
- "generated": "2026-12-04T05:36:35.874Z",
+ "generated": "2026-12-05T03:50:33.415Z",
  "scenes": {
+  "levels": {
+   "seconds": 132.5,
+   "peakDbfs": -2.5,
+   "renderMs": 12840,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "slot:d1:click",
+     0.5
+    ],
+    [
+     "slot:d1:step",
+     3
+    ],
+    [
+     "slot:d1:breath",
+     5.5
+    ],
+    [
+     "slot:d1:windup",
+     8
+    ],
+    [
+     "slot:d1:strike",
+     10.5
+    ],
+    [
+     "slot:d1:shriek",
+     13
+    ],
+    [
+     "slot:d3:click",
+     17
+    ],
+    [
+     "slot:d3:step",
+     19.5
+    ],
+    [
+     "slot:d3:breath",
+     22
+    ],
+    [
+     "slot:d3:windup",
+     24.5
+    ],
+    [
+     "slot:d3:strike",
+     27
+    ],
+    [
+     "slot:d3:shriek",
+     29.5
+    ],
+    [
+     "slot:d10:click",
+     33.5
+    ],
+    [
+     "slot:d10:step",
+     36
+    ],
+    [
+     "slot:d10:breath",
+     38.5
+    ],
+    [
+     "slot:d10:windup",
+     41
+    ],
+    [
+     "slot:d10:strike",
+     43.5
+    ],
+    [
+     "slot:d10:shriek",
+     46
+    ],
+    [
+     "slot:d20:click",
+     50
+    ],
+    [
+     "slot:d20:step",
+     52.5
+    ],
+    [
+     "slot:d20:breath",
+     55
+    ],
+    [
+     "slot:d20:windup",
+     57.5
+    ],
+    [
+     "slot:d20:strike",
+     60
+    ],
+    [
+     "slot:d20:shriek",
+     62.5
+    ],
+    [
+     "slot:d30:click",
+     66.5
+    ],
+    [
+     "slot:d30:step",
+     69
+    ],
+    [
+     "slot:d30:breath",
+     71.5
+    ],
+    [
+     "slot:d30:windup",
+     74
+    ],
+    [
+     "slot:d30:strike",
+     76.5
+    ],
+    [
+     "slot:d30:shriek",
+     79
+    ],
+    [
+     "slot:d35:click",
+     83
+    ],
+    [
+     "slot:d35:step",
+     85.5
+    ],
+    [
+     "slot:open15:click",
+     88
+    ],
+    [
+     "slot:open15:step",
+     90.5
+    ],
+    [
+     "slot:open15:breath",
+     93
+    ],
+    [
+     "slot:open15:windup",
+     95.5
+    ],
+    [
+     "slot:open15:strike",
+     98
+    ],
+    [
+     "slot:open15:shriek",
+     100.5
+    ],
+    [
+     "slot:closed15:click",
+     104.5
+    ],
+    [
+     "slot:closed15:step",
+     107
+    ],
+    [
+     "slot:closed15:breath",
+     109.5
+    ],
+    [
+     "slot:closed15:windup",
+     112
+    ],
+    [
+     "slot:closed15:strike",
+     114.5
+    ],
+    [
+     "slot:closed15:shriek",
+     117
+    ],
+    [
+     "slot:closed8:click",
+     121
+    ],
+    [
+     "slot:closed8:step",
+     123.5
+    ],
+    [
+     "own-steps",
+     126
+    ],
+    [
+     "own-shot",
+     130.3
+    ]
+   ],
+   "errors": 0
+  },
+  "levels-night": {
+   "seconds": 132.5,
+   "peakDbfs": -8.44,
+   "renderMs": 13397,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "slot:d1:click",
+     0.5
+    ],
+    [
+     "slot:d1:step",
+     3
+    ],
+    [
+     "slot:d1:breath",
+     5.5
+    ],
+    [
+     "slot:d1:windup",
+     8
+    ],
+    [
+     "slot:d1:strike",
+     10.5
+    ],
+    [
+     "slot:d1:shriek",
+     13
+    ],
+    [
+     "slot:d3:click",
+     17
+    ],
+    [
+     "slot:d3:step",
+     19.5
+    ],
+    [
+     "slot:d3:breath",
+     22
+    ],
+    [
+     "slot:d3:windup",
+     24.5
+    ],
+    [
+     "slot:d3:strike",
+     27
+    ],
+    [
+     "slot:d3:shriek",
+     29.5
+    ],
+    [
+     "slot:d10:click",
+     33.5
+    ],
+    [
+     "slot:d10:step",
+     36
+    ],
+    [
+     "slot:d10:breath",
+     38.5
+    ],
+    [
+     "slot:d10:windup",
+     41
+    ],
+    [
+     "slot:d10:strike",
+     43.5
+    ],
+    [
+     "slot:d10:shriek",
+     46
+    ],
+    [
+     "slot:d20:click",
+     50
+    ],
+    [
+     "slot:d20:step",
+     52.5
+    ],
+    [
+     "slot:d20:breath",
+     55
+    ],
+    [
+     "slot:d20:windup",
+     57.5
+    ],
+    [
+     "slot:d20:strike",
+     60
+    ],
+    [
+     "slot:d20:shriek",
+     62.5
+    ],
+    [
+     "slot:d30:click",
+     66.5
+    ],
+    [
+     "slot:d30:step",
+     69
+    ],
+    [
+     "slot:d30:breath",
+     71.5
+    ],
+    [
+     "slot:d30:windup",
+     74
+    ],
+    [
+     "slot:d30:strike",
+     76.5
+    ],
+    [
+     "slot:d30:shriek",
+     79
+    ],
+    [
+     "slot:d35:click",
+     83
+    ],
+    [
+     "slot:d35:step",
+     85.5
+    ],
+    [
+     "slot:open15:click",
+     88
+    ],
+    [
+     "slot:open15:step",
+     90.5
+    ],
+    [
+     "slot:open15:breath",
+     93
+    ],
+    [
+     "slot:open15:windup",
+     95.5
+    ],
+    [
+     "slot:open15:strike",
+     98
+    ],
+    [
+     "slot:open15:shriek",
+     100.5
+    ],
+    [
+     "slot:closed15:click",
+     104.5
+    ],
+    [
+     "slot:closed15:step",
+     107
+    ],
+    [
+     "slot:closed15:breath",
+     109.5
+    ],
+    [
+     "slot:closed15:windup",
+     112
+    ],
+    [
+     "slot:closed15:strike",
+     114.5
+    ],
+    [
+     "slot:closed15:shriek",
+     117
+    ],
+    [
+     "slot:closed8:click",
+     121
+    ],
+    [
+     "slot:closed8:step",
+     123.5
+    ],
+    [
+     "own-steps",
+     126
+    ],
+    [
+     "own-shot",
+     130.3
+    ]
+   ],
+   "errors": 0
+  },
+  "approach-open": {
+   "seconds": 25.5,
+   "peakDbfs": -14.68,
+   "renderMs": 6257,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "approach-open-mix": {
+   "seconds": 25.5,
+   "peakDbfs": -14.29,
+   "renderMs": 6478,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 4
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "approach-door": {
+   "seconds": 26.066303854875283,
+   "peakDbfs": -14.68,
+   "renderMs": 6967,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "presence-listen": {
+   "seconds": 12,
+   "peakDbfs": -24.69,
+   "renderMs": 4290,
+   "voicesEnd": {
+    "voices": 1,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [
+    [
+     "listen",
+     4
+    ],
+    [
+     "resume",
+     8
+    ]
+   ],
+   "errors": 0
+  },
+  "presence-circle": {
+   "seconds": 13,
+   "peakDbfs": -14.04,
+   "renderMs": 5398,
+   "voicesEnd": {
+    "voices": 1,
+    "headVoices": 0,
+    "peak": 2
+   },
+   "marks": [],
+   "errors": 0
+  },
+  "fatigue": {
+   "seconds": 13,
+   "peakDbfs": -2.37,
+   "renderMs": 5636,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 3
+   },
+   "marks": [
+    [
+     "shot",
+     3
+    ],
+    [
+     "shot",
+     5.5
+    ],
+    [
+     "shot",
+     8
+    ],
+    [
+     "shot",
+     10.5
+    ]
+   ],
+   "errors": 0
+  },
+  "test-hunter": {
+   "seconds": 8,
+   "peakDbfs": -16.15,
+   "renderMs": 4513,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   },
+   "marks": [
+    [
+     "test",
+     0.3
+    ],
+    [
+     "game",
+     5
+    ]
+   ],
+   "errors": 0
+  },
+  "levels-own-night": {
+   "seconds": 6,
+   "peakDbfs": -7.89,
+   "renderMs": 3939,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 1,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "own-steps",
+     0.2
+    ],
+    [
+     "own-shot",
+     4.3
+    ]
+   ],
+   "errors": 0
+  },
+  "levels-own": {
+   "seconds": 6,
+   "peakDbfs": -2.14,
+   "renderMs": 3670,
+   "voicesEnd": {
+    "voices": 0,
+    "headVoices": 1,
+    "peak": 2
+   },
+   "marks": [
+    [
+     "own-steps",
+     0.2
+    ],
+    [
+     "own-shot",
+     4.3
+    ]
+   ],
+   "errors": 0
+  },
   "nav-wall-slide": {
    "seconds": 7.5,
    "peakDbfs": -27.99,
-   "renderMs": 4103,
+   "renderMs": 3912,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -16,7 +587,7 @@
   "nav-bump": {
    "seconds": 4.5,
    "peakDbfs": -33.35,
-   "renderMs": 4230,
+   "renderMs": 3889,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -28,7 +599,7 @@
   "nav-free": {
    "seconds": 5,
    "peakDbfs": -240,
-   "renderMs": 3873,
+   "renderMs": 3626,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -40,7 +611,7 @@
   "nav-door-open": {
    "seconds": 7.5,
    "peakDbfs": -31.41,
-   "renderMs": 4723,
+   "renderMs": 4187,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -52,7 +623,7 @@
   "nav-door-closed": {
    "seconds": 7.5,
    "peakDbfs": -240,
-   "renderMs": 4024,
+   "renderMs": 3900,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -64,7 +635,7 @@
   "echo-records": {
    "seconds": 2.6,
    "peakDbfs": -37.52,
-   "renderMs": 3631,
+   "renderMs": 3521,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -76,7 +647,7 @@
   "echo-spine": {
    "seconds": 2.6,
    "peakDbfs": -38.28,
-   "renderMs": 3542,
+   "renderMs": 3649,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -88,7 +659,7 @@
   "echo-machine_hall": {
    "seconds": 2.6,
    "peakDbfs": -33.95,
-   "renderMs": 3678,
+   "renderMs": 4139,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -100,7 +671,7 @@
   "gun-anechoic": {
    "seconds": 3.6,
    "peakDbfs": -2.34,
-   "renderMs": 3466,
+   "renderMs": 3476,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -118,7 +689,7 @@
   "gun-records": {
    "seconds": 3.6,
    "peakDbfs": -2.29,
-   "renderMs": 3791,
+   "renderMs": 3642,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -131,12 +702,12 @@
     ]
    ],
    "errors": 0,
-   "tail40": 0.28
+   "tail40": 0.31
   },
   "gun-spine": {
    "seconds": 3.6,
    "peakDbfs": -2.3,
-   "renderMs": 4061,
+   "renderMs": 3602,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -149,12 +720,12 @@
     ]
    ],
    "errors": 0,
-   "tail40": 0.63
+   "tail40": 0.64
   },
   "gun-flooded_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.39,
-   "renderMs": 3659,
+   "renderMs": 3987,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -172,7 +743,7 @@
   "gun-machine_hall": {
    "seconds": 3.6,
    "peakDbfs": -2.44,
-   "renderMs": 3893,
+   "renderMs": 4080,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -190,7 +761,7 @@
   "gun-records-night": {
    "seconds": 3.6,
    "peakDbfs": -7.96,
-   "renderMs": 3994,
+   "renderMs": 3864,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -207,7 +778,7 @@
   "beacon-5m": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 3938,
+   "renderMs": 4027,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -219,7 +790,7 @@
   "beacon-12m": {
    "seconds": 4.5,
    "peakDbfs": -53.55,
-   "renderMs": 3886,
+   "renderMs": 3849,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -231,7 +802,7 @@
   "beacon-25m": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 3545,
+   "renderMs": 3563,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -243,7 +814,7 @@
   "beacon-door-open": {
    "seconds": 4.5,
    "peakDbfs": -45.37,
-   "renderMs": 3727,
+   "renderMs": 3843,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -255,7 +826,7 @@
   "beacon-door-closed": {
    "seconds": 4.5,
    "peakDbfs": -240,
-   "renderMs": 3548,
+   "renderMs": 3442,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -267,7 +838,7 @@
   "beacon-throw": {
    "seconds": 6,
    "peakDbfs": -33.87,
-   "renderMs": 3834,
+   "renderMs": 4058,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -284,7 +855,7 @@
   "lift-chime": {
    "seconds": 10,
    "peakDbfs": -33.8,
-   "renderMs": 6132,
+   "renderMs": 6653,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -301,7 +872,7 @@
   "test-sound": {
    "seconds": 4,
    "peakDbfs": -2.29,
-   "renderMs": 3429,
+   "renderMs": 3709,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -322,7 +893,7 @@
   "death-mid": {
    "seconds": 11,
    "peakDbfs": -8.56,
-   "renderMs": 3965,
+   "renderMs": 3992,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -343,7 +914,7 @@
   "win-mid": {
    "seconds": 11,
    "peakDbfs": -13.54,
-   "renderMs": 4170,
+   "renderMs": 4380,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -363,8 +934,8 @@
   },
   "footsteps": {
    "seconds": 18.5,
-   "peakDbfs": -2.45,
-   "renderMs": 5230,
+   "peakDbfs": -2.44,
+   "renderMs": 5560,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -398,18 +969,18 @@
   },
   "click-circle": {
    "seconds": 13,
-   "peakDbfs": -29.81,
-   "renderMs": 4735,
+   "peakDbfs": -13.67,
+   "renderMs": 4630,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
-    "peak": 2
+    "peak": 1
    },
    "marks": [],
    "errors": 0,
    "ild": {
-    "corr": 0.949,
-    "maxAbsDb": 10.1,
+    "corr": 0.977,
+    "maxAbsDb": 11.9,
     "sideAgree": "24/24",
     "samples": [
      [
@@ -418,15 +989,15 @@
      ],
      [
       0.41,
-      3.7
+      4.1
      ],
      [
       0.59,
-      8
+      6.2
      ],
      [
       0.74,
-      4.7
+      10.2
      ],
      [
       0.87,
@@ -434,75 +1005,75 @@
      ],
      [
       0.95,
-      8.1
+      10.1
      ],
      [
       0.99,
-      8.3
+      10.1
      ],
      [
       0.99,
-      7.5
+      10.6
      ],
      [
       0.95,
-      8.7
+      9.8
      ],
      [
       0.87,
-      3.8
+      11.4
      ],
      [
       0.74,
-      9.4
+      10.1
      ],
      [
       0.59,
-      5
+      7.6
      ],
      [
       0.41,
-      4.2
+      6.6
      ],
      [
       0.21,
-      2.5
+      3.7
      ],
      [
       0,
-      0.7
+      0.8
      ],
      [
       -0.21,
-      0.6
+      1.5
      ],
      [
       -0.41,
-      -1.5
+      -2.2
      ],
      [
       -0.59,
-      -3.1
+      -5.1
      ],
      [
       -0.74,
-      -6.1
+      -7.2
      ],
      [
       -0.87,
-      -3.2
+      -9.7
      ],
      [
       -0.95,
-      -6.1
+      -10.2
      ],
      [
       -0.99,
-      -8.9
+      -10.1
      ],
      [
       -0.99,
-      -6.8
+      -10.2
      ],
      [
       -0.95,
@@ -510,35 +1081,35 @@
      ],
      [
       -0.87,
-      -7.7
+      -11.3
      ],
      [
       -0.74,
-      -7.6
+      -11.9
      ],
      [
       -0.59,
-      -8.3
+      -8.6
      ],
      [
       -0.41,
-      -5.6
+      -8
      ],
      [
       -0.21,
-      -4.8
+      -4.9
      ],
      [
       0,
-      -2.1
+      -2.5
      ]
     ]
    }
   },
   "door-closed": {
    "seconds": 8,
-   "peakDbfs": -46.15,
-   "renderMs": 3892,
+   "peakDbfs": -30.78,
+   "renderMs": 4015,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -546,12 +1117,12 @@
    },
    "marks": [],
    "errors": 0,
-   "hfShare": 0.0022
+   "hfShare": 0.001
   },
   "door-open": {
    "seconds": 8,
-   "peakDbfs": -32.79,
-   "renderMs": 3934,
+   "peakDbfs": -14.69,
+   "renderMs": 4188,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -559,12 +1130,12 @@
    },
    "marks": [],
    "errors": 0,
-   "hfShare": 0.0297
+   "hfShare": 0.0145
   },
   "anechoic": {
    "seconds": 18,
    "peakDbfs": -30.95,
-   "renderMs": 4144,
+   "renderMs": 4294,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 2,
@@ -593,7 +1164,7 @@
   "anechoic-nobody": {
    "seconds": 18,
    "peakDbfs": -43.96,
-   "renderMs": 3918,
+   "renderMs": 3858,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 0,
@@ -614,7 +1185,7 @@
   "charge": {
    "seconds": 15,
    "peakDbfs": -8.56,
-   "renderMs": 4651,
+   "renderMs": 4776,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -644,15 +1215,15 @@
    ],
    "errors": 0,
    "levels": {
-    "stalkFloorDb": -53.9,
-    "chargeFloorDb": -61.3,
+    "stalkFloorDb": -46.8,
+    "chargeFloorDb": -64,
     "deathCutP90": -200
    }
   },
   "reload": {
    "seconds": 9,
-   "peakDbfs": -2.23,
-   "renderMs": 4028,
+   "peakDbfs": -2.25,
+   "renderMs": 4286,
    "voicesEnd": {
     "voices": 0,
     "headVoices": 1,
@@ -672,8 +1243,8 @@
   },
   "world": {
    "seconds": 14,
-   "peakDbfs": -4.46,
-   "renderMs": 4914,
+   "peakDbfs": -4.75,
+   "renderMs": 5520,
    "voicesEnd": {
     "voices": 1,
     "headVoices": 0,
@@ -689,6 +1260,160 @@
   }
  },
  "checks": [
+  {
+   "ok": true,
+   "msg": "levels: peak below 0 dBFS (and not silent)",
+   "value": -2.5
+  },
+  {
+   "ok": true,
+   "msg": "levels: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "levels: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: peak below 0 dBFS (and not silent)",
+   "value": -8.44
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: peak below 0 dBFS (and not silent)",
+   "value": -14.68
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "approach-open-mix: peak below 0 dBFS (and not silent)",
+   "value": -14.29
+  },
+  {
+   "ok": true,
+   "msg": "approach-open-mix: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "approach-open-mix: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: peak below 0 dBFS (and not silent)",
+   "value": -14.68
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "presence-listen: peak below 0 dBFS (and not silent)",
+   "value": -24.69
+  },
+  {
+   "ok": true,
+   "msg": "presence-listen: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "presence-listen: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "presence-circle: peak below 0 dBFS (and not silent)",
+   "value": -14.04
+  },
+  {
+   "ok": true,
+   "msg": "presence-circle: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "presence-circle: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "fatigue: peak below 0 dBFS (and not silent)",
+   "value": -2.37
+  },
+  {
+   "ok": true,
+   "msg": "fatigue: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "fatigue: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "test-hunter: peak below 0 dBFS (and not silent)",
+   "value": -16.15
+  },
+  {
+   "ok": true,
+   "msg": "test-hunter: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "test-hunter: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "levels-own-night: peak below 0 dBFS (and not silent)",
+   "value": -7.89
+  },
+  {
+   "ok": true,
+   "msg": "levels-own-night: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "levels-own-night: no engine exceptions",
+   "value": 0
+  },
+  {
+   "ok": true,
+   "msg": "levels-own: peak below 0 dBFS (and not silent)",
+   "value": -2.14
+  },
+  {
+   "ok": true,
+   "msg": "levels-own: no NaN/Inf samples"
+  },
+  {
+   "ok": true,
+   "msg": "levels-own: no engine exceptions",
+   "value": 0
+  },
   {
    "ok": true,
    "msg": "nav-wall-slide: peak below 0 dBFS (and not silent)",
@@ -1028,7 +1753,7 @@
   {
    "ok": true,
    "msg": "footsteps: peak below 0 dBFS (and not silent)",
-   "value": -2.45
+   "value": -2.44
   },
   {
    "ok": true,
@@ -1042,7 +1767,7 @@
   {
    "ok": true,
    "msg": "click-circle: peak below 0 dBFS (and not silent)",
-   "value": -29.81
+   "value": -13.67
   },
   {
    "ok": true,
@@ -1056,7 +1781,7 @@
   {
    "ok": true,
    "msg": "door-closed: peak below 0 dBFS (and not silent)",
-   "value": -46.15
+   "value": -30.78
   },
   {
    "ok": true,
@@ -1070,7 +1795,7 @@
   {
    "ok": true,
    "msg": "door-open: peak below 0 dBFS (and not silent)",
-   "value": -32.79
+   "value": -14.69
   },
   {
    "ok": true,
@@ -1126,7 +1851,7 @@
   {
    "ok": true,
    "msg": "reload: peak below 0 dBFS (and not silent)",
-   "value": -2.23
+   "value": -2.25
   },
   {
    "ok": true,
@@ -1140,7 +1865,7 @@
   {
    "ok": true,
    "msg": "world: peak below 0 dBFS (and not silent)",
-   "value": -4.46
+   "value": -4.75
   },
   {
    "ok": true,
@@ -1565,8 +2290,8 @@
    "msg": "gunshot -40 dB tail: anechoic(~dry) < small tiled < spine < machine hall",
    "value": {
     "anechoic": 0.23,
-    "records": 0.28,
-    "spine": 0.63,
+    "records": 0.31,
+    "spine": 0.64,
     "flooded_hall": 1.34,
     "machine_hall": 1.58
    }
@@ -1592,7 +2317,7 @@
   {
    "ok": true,
    "msg": "ILD (R-L dB) correlates with sin(azimuth) while circling at 6 m",
-   "value": 0.949
+   "value": 0.977
   },
   {
    "ok": true,
@@ -1603,16 +2328,16 @@
    "ok": true,
    "msg": "occluded (closed door) has clearly less >3 kHz energy share than open",
    "value": {
-    "closed": 0.0022,
-    "open": 0.0297
+    "closed": 0.001,
+    "open": 0.0145
    }
   },
   {
    "ok": true,
    "msg": "occluded is quieter overall",
    "value": {
-    "closed": -65.1,
-    "open": -53.4
+    "closed": -49.7,
+    "open": -34.6
    }
   },
   {
@@ -1632,8 +2357,8 @@
    "ok": true,
    "msg": "charge: near-silence after the shriek: median 50 ms RMS < -58 dBFS and > 6 dB below the stalk",
    "value": {
-    "stalk": -53.9,
-    "charge": -61.3
+    "stalk": -46.8,
+    "charge": -64
    }
   },
   {
@@ -1660,6 +2385,332 @@
    "ok": true,
    "msg": "world: voice count bounded (max 2)",
    "value": 2
+  },
+  {
+   "ok": true,
+   "msg": "levels: hunter click at 10 m direct -25..-19 dBFS peak (median of 3)",
+   "value": -22.5
+  },
+  {
+   "ok": true,
+   "msg": "levels: hunter click at ~25 m about -30 (-33..-26)",
+   "value": -28.4
+  },
+  {
+   "ok": true,
+   "msg": "levels: hunter click still clearly present at 35 m of path (> -38 dBFS)",
+   "value": -33.1
+  },
+  {
+   "ok": true,
+   "msg": "levels: hunter footfall at 10 m about -28 (-31..-25)",
+   "value": -28.7
+  },
+  {
+   "ok": true,
+   "msg": "levels: shriek within 15 m -11..-6.5 dBFS, the loudest hunter sound there, and under the gunshot",
+   "value": {
+    "d3": -8.2,
+    "d10": -10.6,
+    "open15": -16.4,
+    "gun": -2.1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels: shriek unmistakable from 30 m (> -16 dBFS, louder than a click at 3 m)",
+   "value": -13.5
+  },
+  {
+   "ok": true,
+   "msg": "levels: attack wind-up tell at contact about -12 (-14..-8)",
+   "value": -9.8
+  },
+  {
+   "ok": true,
+   "msg": "levels: the own gunshot stays the loudest sound (every hunter peak > 1 dB under it)",
+   "value": {
+    "maxHunter": -5.1,
+    "gun": -2.1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels: own gunshot peak under -1 dBFS",
+   "value": -2.1
+  },
+  {
+   "ok": true,
+   "msg": "levels: every hunter sound gets quieter with distance (1.5 dB tolerance)"
+  },
+  {
+   "ok": true,
+   "msg": "levels: through a closed door everything drops clearly (> 12 dB vs the open doorway at 15 m)",
+   "value": {
+    "open": -26.4,
+    "closed": -45.4
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels: a click ~8 m behind a closed door stays audible (> -46 dBFS)",
+   "value": {
+    "peak": -39.9,
+    "path": 7.3
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels: a click at 10 m is well above the own walking footstep",
+   "value": {
+    "click": -22.5,
+    "ownStep": -38.4
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: the own gunshot stays the loudest sound",
+   "value": {
+    "maxHunter": -8.5,
+    "gun": -7.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: the gunshot is quieter than on full (narrower range)",
+   "value": {
+    "night": -7.9,
+    "full": -2.1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "levels-night: distance and doors still order the levels"
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: the presence rises steadily as it closes (RMS by path bin 35-28-21-14-7-2 m, each > 1.5 dB over the last)",
+   "value": [
+    {
+     "bin": "35-28",
+     "rmsDb": -56.5
+    },
+    {
+     "bin": "28-21",
+     "rmsDb": -52.7
+    },
+    {
+     "bin": "21-14",
+     "rmsDb": -47.1
+    },
+    {
+     "bin": "14-7",
+     "rmsDb": -37.9
+    },
+    {
+     "bin": "7-2",
+     "rmsDb": -35.2
+    }
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: presence above -45 dBFS (peak, 2 s) by 30 m of path",
+   "value": -36.1
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: presence above -26 dBFS (peak, 2 s) by 10 m of path",
+   "value": -21.6
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: far is clearly fainter than near (30 m > 8 dB under 10 m)",
+   "value": {
+    "at30": -36.1,
+    "at10": -21.6
+   }
+  },
+  {
+   "ok": true,
+   "msg": "approach-open: no voice left playing",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: the presence rises steadily as it closes (RMS by path bin 35-28-21-14-7-2 m, each > 1.5 dB over the last)",
+   "value": [
+    {
+     "bin": "35-28",
+     "rmsDb": -59.8
+    },
+    {
+     "bin": "28-21",
+     "rmsDb": -57.4
+    },
+    {
+     "bin": "21-14",
+     "rmsDb": -47.5
+    },
+    {
+     "bin": "14-7",
+     "rmsDb": -38.6
+    },
+    {
+     "bin": "7-2",
+     "rmsDb": -35
+    }
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: presence above -45 dBFS (peak, 2 s) by 30 m of path",
+   "value": -40
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: presence above -26 dBFS (peak, 2 s) by 10 m of path",
+   "value": -20.4
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: far is clearly fainter than near (30 m > 8 dB under 10 m)",
+   "value": {
+    "at30": -40,
+    "at10": -20.4
+   }
+  },
+  {
+   "ok": true,
+   "msg": "approach-door: no voice left playing",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "presence: drops below -70 dBFS (every 50 ms window) within 0.5 s of listening-stop, and stays there while it listens",
+   "value": {
+    "beforeMedianDb": -47.2,
+    "silentMaxDb": -75.6,
+    "afterMedianDb": -46.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "presence: audible while it walks, and returns when it moves again",
+   "value": {
+    "beforeMedianDb": -47.2,
+    "silentMaxDb": -75.6,
+    "afterMedianDb": -46.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "presence: the gate follows the rule (off while listening, on once moving)"
+  },
+  {
+   "ok": true,
+   "msg": "presence loop: ILD (300-6000 Hz, R-L) tracks sin(azimuth) circling at 8 m (corr > 0.8, side right > 90%)",
+   "value": {
+    "corr": 0.902,
+    "maxAbsDb": 5.5,
+    "sideAgree": "77/80"
+   }
+  },
+  {
+   "ok": true,
+   "msg": "ear fatigue: each shot (2.5 s apart) ducks the world 6..10 dB (no deafening build-up)",
+   "value": [
+    -8,
+    -8.35,
+    -8.37,
+    -8.37
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "ear fatigue: the hunter bus is ducked clearly less than the world",
+   "value": [
+    [
+     -8,
+     -4
+    ],
+    [
+     -8.35,
+     -4.18
+    ],
+    [
+     -8.37,
+     -4.18
+    ],
+    [
+     -8.37,
+     -4.18
+    ]
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "ear fatigue: the duck (deeper than 1 dB) lasts at most 0.5 s",
+   "value": [
+    0.27,
+    0.27,
+    0.27,
+    0.27
+   ]
+  },
+  {
+   "ok": true,
+   "msg": "ear fatigue: no glitch (the duck never jumps deeper than its own ramp in one frame)"
+  },
+  {
+   "ok": true,
+   "msg": "test \"it, ten metres away\": left first, then right (ILD 1-8 kHz > 3 dB each way)",
+   "value": {
+    "peakLeftPhase": -16.4,
+    "peakRightPhase": -16.2,
+    "ildLeftPhase": -7.7,
+    "ildRightPhase": 7.2,
+    "gamePeak": -16.2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "test \"it, ten metres away\": as loud as the Auditor clicking 10 m to the side in game (peaks within 4 dB)",
+   "value": {
+    "test": -16.4,
+    "game": -16.2
+   }
+  },
+  {
+   "ok": true,
+   "msg": "test-hunter: no voice leak",
+   "value": {
+    "voices": 0,
+    "headVoices": 0,
+    "peak": 1
+   }
+  },
+  {
+   "ok": true,
+   "msg": "relay thrown: an arcing crackle for about a second after the clunk (3-9 kHz, > 10 dB over after it)",
+   "value": {
+    "arcHfDb": -38.4,
+    "afterHfDb": -60.2,
+    "humDb": -26.9
+   }
+  },
+  {
+   "ok": true,
+   "msg": "relay thrown: the hum is clearly audible in the room afterwards (80-450 Hz RMS > -50 dBFS)",
+   "value": -26.9
   },
   {
    "ok": true,
@@ -1749,5 +2800,1215 @@
   "testPeakDb": -2.4,
   "shotRmsDb": -13,
   "testRmsDb": -13.3
+ },
+ "levels": {
+  "rows": {
+   "click": {
+    "d1": {
+     "peak": -16.1,
+     "rms": -35.6
+    },
+    "d3": {
+     "peak": -19.3,
+     "rms": -36.7
+    },
+    "d10": {
+     "peak": -22.5,
+     "rms": -41.4
+    },
+    "d20": {
+     "peak": -26,
+     "rms": -45
+    },
+    "d30": {
+     "peak": -30.8,
+     "rms": -52.3
+    },
+    "d35": {
+     "peak": -33.1,
+     "rms": -51.9
+    },
+    "open15": {
+     "peak": -26.4,
+     "rms": -46.3
+    },
+    "closed15": {
+     "peak": -45.4,
+     "rms": -60.5
+    },
+    "closed8": {
+     "peak": -39.9,
+     "rms": -58.6
+    }
+   },
+   "step": {
+    "d1": {
+     "peak": -9.2,
+     "rms": -20.2
+    },
+    "d3": {
+     "peak": -19.2,
+     "rms": -30.9
+    },
+    "d10": {
+     "peak": -28.7,
+     "rms": -37.2
+    },
+    "d20": {
+     "peak": -33.3,
+     "rms": -42.9
+    },
+    "d30": {
+     "peak": -37.3,
+     "rms": -47.6
+    },
+    "d35": {
+     "peak": -38.3,
+     "rms": -48.6
+    },
+    "open15": {
+     "peak": -34.4,
+     "rms": -43.2
+    },
+    "closed15": {
+     "peak": -54.2,
+     "rms": -60.8
+    },
+    "closed8": {
+     "peak": -46.2,
+     "rms": -54.8
+    }
+   },
+   "breath": {
+    "d1": {
+     "peak": -12,
+     "rms": -25.8
+    },
+    "d3": {
+     "peak": -21.5,
+     "rms": -35.6
+    },
+    "d10": {
+     "peak": -31.4,
+     "rms": -46.2
+    },
+    "d20": {
+     "peak": -37.2,
+     "rms": -51.1
+    },
+    "d30": {
+     "peak": -42.4,
+     "rms": -57.3
+    },
+    "open15": {
+     "peak": -38.1,
+     "rms": -52.9
+    },
+    "closed15": {
+     "peak": -240,
+     "rms": -200
+    }
+   },
+   "windup": {
+    "d1": {
+     "peak": -9.8,
+     "rms": -20.4
+    },
+    "d3": {
+     "peak": -14.4,
+     "rms": -27.3
+    },
+    "d10": {
+     "peak": -23,
+     "rms": -34.5
+    },
+    "d20": {
+     "peak": -29.1,
+     "rms": -40.6
+    },
+    "d30": {
+     "peak": -32.7,
+     "rms": -45
+    },
+    "open15": {
+     "peak": -29.9,
+     "rms": -42.4
+    },
+    "closed15": {
+     "peak": -48.7,
+     "rms": -60.7
+    }
+   },
+   "strike": {
+    "d1": {
+     "peak": -5.1,
+     "rms": -17.5
+    },
+    "d3": {
+     "peak": -8.4,
+     "rms": -20.7
+    },
+    "d10": {
+     "peak": -14,
+     "rms": -24.2
+    },
+    "d20": {
+     "peak": -19.4,
+     "rms": -31.6
+    },
+    "d30": {
+     "peak": -23.2,
+     "rms": -34.7
+    },
+    "open15": {
+     "peak": -19.7,
+     "rms": -31.8
+    },
+    "closed15": {
+     "peak": -37,
+     "rms": -47.4
+    }
+   },
+   "shriek": {
+    "d1": {
+     "peak": -6,
+     "rms": -17.3
+    },
+    "d3": {
+     "peak": -8.2,
+     "rms": -21.9
+    },
+    "d10": {
+     "peak": -10.6,
+     "rms": -22.9
+    },
+    "d20": {
+     "peak": -13.5,
+     "rms": -25.5
+    },
+    "d30": {
+     "peak": -13.5,
+     "rms": -27
+    },
+    "open15": {
+     "peak": -16.4,
+     "rms": -28
+    },
+    "closed15": {
+     "peak": -27.6,
+     "rms": -38.3
+    }
+   }
+  },
+  "ownStep": -38.4,
+  "ownShot": -2.1,
+  "paths": {
+   "d1": {
+    "key": "d1",
+    "path": 1.2,
+    "perceived": 72,
+    "closed": 0,
+    "direct": true
+   },
+   "d3": {
+    "key": "d3",
+    "path": 3.1,
+    "perceived": 64.1,
+    "closed": 0,
+    "direct": true
+   },
+   "d10": {
+    "key": "d10",
+    "path": 10,
+    "perceived": 53.2,
+    "closed": 0,
+    "direct": true
+   },
+   "d20": {
+    "key": "d20",
+    "path": 20,
+    "perceived": 46.4,
+    "closed": 0,
+    "direct": true
+   },
+   "d30": {
+    "key": "d30",
+    "path": 30,
+    "perceived": 42.1,
+    "closed": 0,
+    "direct": true
+   },
+   "d35": {
+    "key": "d35",
+    "path": 35,
+    "perceived": 40.3,
+    "closed": 0,
+    "direct": true
+   },
+   "open15": {
+    "key": "open15",
+    "path": 14.6,
+    "perceived": 46.5,
+    "closed": 0,
+    "direct": false
+   },
+   "closed15": {
+    "key": "closed15",
+    "path": 14.6,
+    "perceived": 29.5,
+    "closed": 1,
+    "direct": false
+   },
+   "closed8": {
+    "key": "closed8",
+    "path": 7.3,
+    "perceived": 36.1,
+    "closed": 1,
+    "direct": false
+   }
+  }
+ },
+ "levels-night": {
+  "rows": {
+   "click": {
+    "d1": {
+     "peak": -13.7,
+     "rms": -33.4
+    },
+    "d3": {
+     "peak": -15.3,
+     "rms": -32.8
+    },
+    "d10": {
+     "peak": -16.8,
+     "rms": -35.7
+    },
+    "d20": {
+     "peak": -18.3,
+     "rms": -37.5
+    },
+    "d30": {
+     "peak": -21.7,
+     "rms": -43.4
+    },
+    "d35": {
+     "peak": -23.4,
+     "rms": -42.3
+    },
+    "open15": {
+     "peak": -18.8,
+     "rms": -38.8
+    },
+    "closed15": {
+     "peak": -32,
+     "rms": -47.4
+    },
+    "closed8": {
+     "peak": -28.7,
+     "rms": -47.5
+    }
+   },
+   "step": {
+    "d1": {
+     "peak": -9.6,
+     "rms": -19
+    },
+    "d3": {
+     "peak": -13.2,
+     "rms": -24.6
+    },
+    "d10": {
+     "peak": -18.8,
+     "rms": -27.4
+    },
+    "d20": {
+     "peak": -21,
+     "rms": -30.7
+    },
+    "d30": {
+     "peak": -23.6,
+     "rms": -33.7
+    },
+    "d35": {
+     "peak": -24,
+     "rms": -35.3
+    },
+    "open15": {
+     "peak": -22.3,
+     "rms": -31.4
+    },
+    "closed15": {
+     "peak": -34.7,
+     "rms": -41.9
+    },
+    "closed8": {
+     "peak": -30.1,
+     "rms": -38.7
+    }
+   },
+   "breath": {
+    "d1": {
+     "peak": -9.7,
+     "rms": -22.7
+    },
+    "d3": {
+     "peak": -13.3,
+     "rms": -27.1
+    },
+    "d10": {
+     "peak": -19.3,
+     "rms": -34.2
+    },
+    "d20": {
+     "peak": -22.3,
+     "rms": -36.7
+    },
+    "d30": {
+     "peak": -25.9,
+     "rms": -41.2
+    },
+    "open15": {
+     "peak": -23.7,
+     "rms": -38.7
+    },
+    "closed15": {
+     "peak": -240,
+     "rms": -200
+    }
+   },
+   "windup": {
+    "d1": {
+     "peak": -9.3,
+     "rms": -19.6
+    },
+    "d3": {
+     "peak": -10,
+     "rms": -22.1
+    },
+    "d10": {
+     "peak": -13,
+     "rms": -24.3
+    },
+    "d20": {
+     "peak": -16.5,
+     "rms": -28.4
+    },
+    "d30": {
+     "peak": -19.1,
+     "rms": -31.5
+    },
+    "open15": {
+     "peak": -17.4,
+     "rms": -30.3
+    },
+    "closed15": {
+     "peak": -28.3,
+     "rms": -41.3
+    }
+   },
+   "strike": {
+    "d1": {
+     "peak": -8.5,
+     "rms": -19.5
+    },
+    "d3": {
+     "peak": -9.2,
+     "rms": -20.2
+    },
+    "d10": {
+     "peak": -10,
+     "rms": -19.8
+    },
+    "d20": {
+     "peak": -11.4,
+     "rms": -23.4
+    },
+    "d30": {
+     "peak": -12.9,
+     "rms": -26
+    },
+    "open15": {
+     "peak": -11.7,
+     "rms": -23.8
+    },
+    "closed15": {
+     "peak": -22.2,
+     "rms": -32.7
+    }
+   },
+   "shriek": {
+    "d1": {
+     "peak": -9.3,
+     "rms": -19.8
+    },
+    "d3": {
+     "peak": -9.6,
+     "rms": -22.1
+    },
+    "d10": {
+     "peak": -10,
+     "rms": -21.7
+    },
+    "d20": {
+     "peak": -10.9,
+     "rms": -22.5
+    },
+    "d30": {
+     "peak": -10.5,
+     "rms": -23
+    },
+    "open15": {
+     "peak": -12.6,
+     "rms": -24.1
+    },
+    "closed15": {
+     "peak": -20.3,
+     "rms": -30.6
+    }
+   }
+  },
+  "ownStep": -26.4,
+  "ownShot": -7.9,
+  "paths": {
+   "d1": {
+    "key": "d1",
+    "path": 1.2,
+    "perceived": 72,
+    "closed": 0,
+    "direct": true
+   },
+   "d3": {
+    "key": "d3",
+    "path": 3.1,
+    "perceived": 64.1,
+    "closed": 0,
+    "direct": true
+   },
+   "d10": {
+    "key": "d10",
+    "path": 10,
+    "perceived": 53.2,
+    "closed": 0,
+    "direct": true
+   },
+   "d20": {
+    "key": "d20",
+    "path": 20,
+    "perceived": 46.4,
+    "closed": 0,
+    "direct": true
+   },
+   "d30": {
+    "key": "d30",
+    "path": 30,
+    "perceived": 42.1,
+    "closed": 0,
+    "direct": true
+   },
+   "d35": {
+    "key": "d35",
+    "path": 35,
+    "perceived": 40.3,
+    "closed": 0,
+    "direct": true
+   },
+   "open15": {
+    "key": "open15",
+    "path": 14.6,
+    "perceived": 46.5,
+    "closed": 0,
+    "direct": false
+   },
+   "closed15": {
+    "key": "closed15",
+    "path": 14.6,
+    "perceived": 29.5,
+    "closed": 1,
+    "direct": false
+   },
+   "closed8": {
+    "key": "closed8",
+    "path": 7.3,
+    "perceived": 36.1,
+    "closed": 1,
+    "direct": false
+   }
+  }
+ },
+ "approach-open": [
+  {
+   "t": 0,
+   "path": 35,
+   "peak": -51.3,
+   "rms": -62.5
+  },
+  {
+   "t": 0.5,
+   "path": 35,
+   "peak": -44,
+   "rms": -59.7
+  },
+  {
+   "t": 1,
+   "path": 34.3,
+   "peak": -44,
+   "rms": -57.6
+  },
+  {
+   "t": 1.5,
+   "path": 33.5,
+   "peak": -35.1,
+   "rms": -56
+  },
+  {
+   "t": 2,
+   "path": 32.8,
+   "peak": -35.1,
+   "rms": -53.2
+  },
+  {
+   "t": 2.5,
+   "path": 32,
+   "peak": -35.1,
+   "rms": -53.2
+  },
+  {
+   "t": 3,
+   "path": 31.3,
+   "peak": -35.1,
+   "rms": -48.9
+  },
+  {
+   "t": 3.5,
+   "path": 30.5,
+   "peak": -36.1,
+   "rms": -49.5
+  },
+  {
+   "t": 4,
+   "path": 29.8,
+   "peak": -36.1,
+   "rms": -49.5
+  },
+  {
+   "t": 4.5,
+   "path": 29,
+   "peak": -36.1,
+   "rms": -49.5
+  },
+  {
+   "t": 5,
+   "path": 28.3,
+   "peak": -37,
+   "rms": -52.4
+  },
+  {
+   "t": 5.5,
+   "path": 27.5,
+   "peak": -31.7,
+   "rms": -50.1
+  },
+  {
+   "t": 6,
+   "path": 26.8,
+   "peak": -31.7,
+   "rms": -50.1
+  },
+  {
+   "t": 6.5,
+   "path": 26,
+   "peak": -31.7,
+   "rms": -50.1
+  },
+  {
+   "t": 7,
+   "path": 25.3,
+   "peak": -31.7,
+   "rms": -50.1
+  },
+  {
+   "t": 7.5,
+   "path": 24.5,
+   "peak": -40.1,
+   "rms": -54.2
+  },
+  {
+   "t": 8,
+   "path": 23.8,
+   "peak": -42.4,
+   "rms": -53.6
+  },
+  {
+   "t": 8.5,
+   "path": 23,
+   "peak": -32.4,
+   "rms": -49.2
+  },
+  {
+   "t": 9,
+   "path": 22.3,
+   "peak": -32.4,
+   "rms": -47.2
+  },
+  {
+   "t": 9.5,
+   "path": 21.5,
+   "peak": -32.4,
+   "rms": -47.2
+  },
+  {
+   "t": 10,
+   "path": 20.8,
+   "peak": -32.4,
+   "rms": -47.2
+  },
+  {
+   "t": 10.5,
+   "path": 20,
+   "peak": -34.4,
+   "rms": -47.3
+  },
+  {
+   "t": 11,
+   "path": 19.3,
+   "peak": -29.1,
+   "rms": -46.6
+  },
+  {
+   "t": 11.5,
+   "path": 18.5,
+   "peak": -24.8,
+   "rms": -39.8
+  },
+  {
+   "t": 12,
+   "path": 17.8,
+   "peak": -24.8,
+   "rms": -39.8
+  },
+  {
+   "t": 12.5,
+   "path": 17,
+   "peak": -24.8,
+   "rms": -39.8
+  },
+  {
+   "t": 13,
+   "path": 16.3,
+   "peak": -24.8,
+   "rms": -39.8
+  },
+  {
+   "t": 13.5,
+   "path": 15.5,
+   "peak": -28.3,
+   "rms": -44.7
+  },
+  {
+   "t": 14,
+   "path": 14.8,
+   "peak": -23,
+   "rms": -42.3
+  },
+  {
+   "t": 14.5,
+   "path": 14,
+   "peak": -23,
+   "rms": -40.7
+  },
+  {
+   "t": 15,
+   "path": 13.3,
+   "peak": -23,
+   "rms": -40.2
+  },
+  {
+   "t": 15.5,
+   "path": 12.5,
+   "peak": -21.6,
+   "rms": -35
+  },
+  {
+   "t": 16,
+   "path": 11.8,
+   "peak": -21.6,
+   "rms": -35.8
+  },
+  {
+   "t": 16.5,
+   "path": 11,
+   "peak": -21.6,
+   "rms": -35.8
+  },
+  {
+   "t": 17,
+   "path": 10.3,
+   "peak": -21.6,
+   "rms": -35.8
+  },
+  {
+   "t": 17.5,
+   "path": 9.5,
+   "peak": -23.7,
+   "rms": -36.9
+  },
+  {
+   "t": 18,
+   "path": 8.8,
+   "peak": -19.5,
+   "rms": -33.5
+  },
+  {
+   "t": 18.5,
+   "path": 8,
+   "peak": -14.7,
+   "rms": -33
+  },
+  {
+   "t": 19,
+   "path": 7.3,
+   "peak": -14.7,
+   "rms": -33
+  },
+  {
+   "t": 19.5,
+   "path": 6.5,
+   "peak": -14.7,
+   "rms": -33
+  },
+  {
+   "t": 20,
+   "path": 5.8,
+   "peak": -14.7,
+   "rms": -34.3
+  },
+  {
+   "t": 20.5,
+   "path": 5,
+   "peak": -19.8,
+   "rms": -35.4
+  },
+  {
+   "t": 21,
+   "path": 4.3,
+   "peak": -15.5,
+   "rms": -33.8
+  },
+  {
+   "t": 21.5,
+   "path": 3.5,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 22,
+   "path": 2.8,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 22.5,
+   "path": 2.1,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 23,
+   "path": 2.1,
+   "peak": -14.7,
+   "rms": -30.4
+  },
+  {
+   "t": 23.5,
+   "path": 2.1,
+   "peak": -18.1,
+   "rms": -35.1
+  },
+  {
+   "t": 24,
+   "path": 2.1,
+   "peak": -53.3,
+   "rms": -70.2
+  },
+  {
+   "t": 24.5,
+   "path": 2.1,
+   "peak": -77,
+   "rms": -92.9
+  },
+  {
+   "t": 25,
+   "path": 2.1,
+   "peak": -98.1,
+   "rms": -120.3
+  }
+ ],
+ "approach-door": [
+  {
+   "t": 0,
+   "path": 34.3,
+   "peak": -54.7,
+   "rms": -66.3
+  },
+  {
+   "t": 0.5,
+   "path": 34.3,
+   "peak": -47.8,
+   "rms": -63.5
+  },
+  {
+   "t": 1,
+   "path": 33.5,
+   "peak": -47.8,
+   "rms": -61.5
+  },
+  {
+   "t": 1.5,
+   "path": 32.8,
+   "peak": -38.3,
+   "rms": -59.6
+  },
+  {
+   "t": 2,
+   "path": 32,
+   "peak": -38.3,
+   "rms": -57
+  },
+  {
+   "t": 2.5,
+   "path": 31.3,
+   "peak": -38.3,
+   "rms": -57
+  },
+  {
+   "t": 3,
+   "path": 30.5,
+   "peak": -38.3,
+   "rms": -52.7
+  },
+  {
+   "t": 3.5,
+   "path": 29.8,
+   "peak": -40,
+   "rms": -53.1
+  },
+  {
+   "t": 4,
+   "path": 29,
+   "peak": -40,
+   "rms": -53.1
+  },
+  {
+   "t": 4.5,
+   "path": 28.3,
+   "peak": -40,
+   "rms": -53.1
+  },
+  {
+   "t": 5,
+   "path": 27.5,
+   "peak": -41.2,
+   "rms": -56.2
+  },
+  {
+   "t": 5.5,
+   "path": 26.8,
+   "peak": -35.7,
+   "rms": -54
+  },
+  {
+   "t": 6,
+   "path": 26,
+   "peak": -35.7,
+   "rms": -54
+  },
+  {
+   "t": 6.5,
+   "path": 25.3,
+   "peak": -35.7,
+   "rms": -54
+  },
+  {
+   "t": 7,
+   "path": 24.5,
+   "peak": -35.7,
+   "rms": -54
+  },
+  {
+   "t": 7.5,
+   "path": 23.8,
+   "peak": -44,
+   "rms": -57.2
+  },
+  {
+   "t": 8,
+   "path": 23,
+   "peak": -45.4,
+   "rms": -57.3
+  },
+  {
+   "t": 8.5,
+   "path": 22.3,
+   "peak": -36,
+   "rms": -53.1
+  },
+  {
+   "t": 9,
+   "path": 21.5,
+   "peak": -36,
+   "rms": -51.1
+  },
+  {
+   "t": 9.5,
+   "path": 20.8,
+   "peak": -36,
+   "rms": -51.1
+  },
+  {
+   "t": 10,
+   "path": 20,
+   "peak": -36,
+   "rms": -51.1
+  },
+  {
+   "t": 10.5,
+   "path": 19.3,
+   "peak": -36.9,
+   "rms": -51.1
+  },
+  {
+   "t": 11,
+   "path": 18.5,
+   "peak": -32.4,
+   "rms": -50.8
+  },
+  {
+   "t": 11.5,
+   "path": 17.8,
+   "peak": -28.1,
+   "rms": -43.2
+  },
+  {
+   "t": 12,
+   "path": 17,
+   "peak": -28.1,
+   "rms": -43.2
+  },
+  {
+   "t": 12.5,
+   "path": 16.3,
+   "peak": -28.1,
+   "rms": -43.2
+  },
+  {
+   "t": 13,
+   "path": 15.6,
+   "peak": -28.1,
+   "rms": -43.2
+  },
+  {
+   "t": 13.5,
+   "path": 14.9,
+   "peak": -31.8,
+   "rms": -45.5
+  },
+  {
+   "t": 14,
+   "path": 14.1,
+   "peak": -23.1,
+   "rms": -42.5
+  },
+  {
+   "t": 14.5,
+   "path": 14,
+   "peak": -23.1,
+   "rms": -41.6
+  },
+  {
+   "t": 15,
+   "path": 14,
+   "peak": -23.1,
+   "rms": -41.1
+  },
+  {
+   "t": 15.5,
+   "path": 13.4,
+   "peak": -22.6,
+   "rms": -36
+  },
+  {
+   "t": 16,
+   "path": 12.6,
+   "peak": -22.6,
+   "rms": -36.7
+  },
+  {
+   "t": 16.5,
+   "path": 11.9,
+   "peak": -22.6,
+   "rms": -36.7
+  },
+  {
+   "t": 17,
+   "path": 11.1,
+   "peak": -22.6,
+   "rms": -36.7
+  },
+  {
+   "t": 17.5,
+   "path": 10.4,
+   "peak": -24.9,
+   "rms": -38.1
+  },
+  {
+   "t": 18,
+   "path": 9.6,
+   "peak": -20.4,
+   "rms": -34.5
+  },
+  {
+   "t": 18.5,
+   "path": 8.9,
+   "peak": -15.7,
+   "rms": -33.9
+  },
+  {
+   "t": 19,
+   "path": 8.1,
+   "peak": -15.7,
+   "rms": -33.9
+  },
+  {
+   "t": 19.5,
+   "path": 7.4,
+   "peak": -15.7,
+   "rms": -33.9
+  },
+  {
+   "t": 20,
+   "path": 6.6,
+   "peak": -15.7,
+   "rms": -35.4
+  },
+  {
+   "t": 20.5,
+   "path": 5.9,
+   "peak": -21.7,
+   "rms": -35.4
+  },
+  {
+   "t": 21,
+   "path": 5.1,
+   "peak": -15.4,
+   "rms": -33.6
+  },
+  {
+   "t": 21.5,
+   "path": 4.4,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 22,
+   "path": 3.6,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 22.5,
+   "path": 2.9,
+   "peak": -14.7,
+   "rms": -30
+  },
+  {
+   "t": 23,
+   "path": 2.2,
+   "peak": -14.7,
+   "rms": -30.5
+  },
+  {
+   "t": 23.5,
+   "path": 2.1,
+   "peak": -16.8,
+   "rms": -33.1
+  },
+  {
+   "t": 24,
+   "path": 2.1,
+   "peak": -16.8,
+   "rms": -35.1
+  },
+  {
+   "t": 24.5,
+   "path": 2.1,
+   "peak": -40.8,
+   "rms": -68.3
+  },
+  {
+   "t": 25,
+   "path": 2.1,
+   "peak": -74.2,
+   "rms": -90.1
+  },
+  {
+   "t": 25.5,
+   "path": 2.1,
+   "peak": -97.3,
+   "rms": -113.8
+  },
+  {
+   "t": 26,
+   "path": 2.1,
+   "peak": -240,
+   "rms": -200
+  }
+ ],
+ "presenceListen": {
+  "beforeMedianDb": -47.2,
+  "silentMaxDb": -75.6,
+  "afterMedianDb": -46.9
+ },
+ "presenceIld": {
+  "corr": 0.902,
+  "maxAbsDb": 5.5,
+  "sideAgree": "77/80"
+ },
+ "fatigue": [
+  {
+   "world": -8,
+   "hunter": -4,
+   "longSec": 0.27,
+   "lpHz": 2600
+  },
+  {
+   "world": -8.35,
+   "hunter": -4.18,
+   "longSec": 0.27,
+   "lpHz": 2490
+  },
+  {
+   "world": -8.37,
+   "hunter": -4.18,
+   "longSec": 0.27,
+   "lpHz": 2486
+  },
+  {
+   "world": -8.37,
+   "hunter": -4.18,
+   "longSec": 0.27,
+   "lpHz": 2486
+  }
+ ],
+ "testHunter": {
+  "peakLeftPhase": -16.4,
+  "peakRightPhase": -16.2,
+  "ildLeftPhase": -7.7,
+  "ildRightPhase": 7.2,
+  "gamePeak": -16.2
+ },
+ "relay": {
+  "arcHfDb": -38.4,
+  "afterHfDb": -60.2,
+  "humDb": -26.9
  }
 }
