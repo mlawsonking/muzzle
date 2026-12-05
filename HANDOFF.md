@@ -123,3 +123,24 @@ the hunter was ("looked like a skeleton scorpion"; "it appears to be a flash").
 Orchestrator designs, reviews and decides; builds go to subagents (Opus build, Sonnet test/ops, Haiku bulk).
 Never weaken a check to pass. Report done / skipped / unverified separately. Update and push this file in the
 same turn any milestone finishes.
+
+## After M1: Michael's first play sessions (trial build)
+
+He played M1 and likes the concept, but as a first-time player he was killed within seconds, could not
+navigate without firing, could not hear the hunter at all, and could not tell what he was seeing. He wants
+to be worked WITH on changes (propose and discuss; do not just run with a remark), without ruining what works.
+
+- `main` and the original Artifact (AR6i46cSDChgduGu41hZ6H) are unchanged M1.
+- Branch `tune/next` = trial build, published privately at https://claude.ai/artifact/ALinYJAwzXevV5DXbmE5kL
+  (publish from scratchpad copy of dist; see Delivery). It merges `tune/first-night` (140 s opening grace,
+  shots escalate by distance, learning waits for competence, corridor pass-by) and `tune/dark-nav` (doorway
+  marker pips, world-anchored 11 s memory, dark adaptation that a flash resets, wall scuff/doorway air cues),
+  plus: hunter audible (own mix bus, constant presence that goes silent only when it listens, new
+  shriek/strike), relay arc and relay-room markings, creature readability, a "it, ten metres away" volume test.
+- Agreed direction: constant audible presence with a distance gradient; silence = it is listening.
+- Open, waiting on him: a playable tutorial descent (outline proposed: flash/memory, listen behind a grate,
+  noise and quiet, hold still as it passes, shriek/stagger/door, one relay, lift down). Not started.
+- Known gaps on the trial: `night` dynamic range puts the hunter level with the gunshot; hunter hard to
+  read at 8 m+ in dark corridors; direction signs missing along routes to relays B and C; quiet novice bot
+  still dies at ~2m30s; nothing verified on a real GPU beyond his own play.
+- Merge `tune/next` to main only when he says the trial is the better game.
