@@ -64,7 +64,7 @@ export function injectRetro(sh: THREE.WebGLProgramParametersWithUniforms): void 
         float rtD = length(vViewPosition);
         float rtE = dot(uLColor, vec3(0.3, 0.59, 0.11)) / max(rtD * rtD, 0.5);
         float rtF = sqrt(max(dot(normalize(nonPerturbedNormal), normalize(vViewPosition)) * -1.0, 0.0));
-        outgoingLight += diffuseColor.rgb * 0.55 * rtF * rtE / (rtE + 0.3);
+        outgoingLight += diffuseColor.rgb * 0.55 * rtF * rtE / (rtE + 0.3) * smoothstep(2.0, 6.0, rtD); // up close plain paint is bright enough
       }
       #include <opaque_fragment>`);
 }
