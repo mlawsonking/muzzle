@@ -170,8 +170,32 @@ Persistence (`src/game/persistence.ts`): settings `muzzle.settings.v1` = `{maste
 ### Seeing in the dark (`src/render/`)
 
 - **Egress markers** (`markers.ts`): one self-lit pip above every doorway on both wall faces (green; amber into relay rooms; white on the lift), a fifth dead and four slow flickers by hash of level data, one instanced draw, depth-tested, drawn only for rooms being drawn, minimum on-screen size. No light sources.
-- **Afterimage** (`post.ts`, `curves.ts`): the flash frame is burned with its view depth; every frame an instanced 160x90 grid re-projects it through the current camera (rotation + translation), so the memory stays on the world. `memoryCurve` lasts `MEM_LIFE` 11 s (clear ~2 s, readable ~5 s, ghostly ~10 s); blur, drift, patchy erosion and the phosphene shift grow with age; the hunter is never re-drawn into it.
+- **Relay rooms and relay throws** (`levelgeo.ts`, `markers.ts`, `renderer.ts`, `fx.ts`): relay-room doorway pips are a larger
+  DOUBLE bar that breathes (`relayPulse`, 2.4 s period, 55-100 %), never dead or flickering, and turn steady pale green-white
+  once that room's relay is thrown; a big yellow stencilled letter board (A/B/C) sits beside every relay-room door outside
+  (chest height), plus the bolt glyph and hazard frame; an unthrown relay's blinking lamp spills a faint red glow on the floor
+  at each open threshold. On the panel: the lever follows the hold (the sim keeps hold progress in
+  `player.interact.progress`; `RelayState.progress` is only set at the throw), blue pre-arcs and stray sparks at the
+  contacts while held, a row of five status lamps that come on one by one after the throw, and the main lamp goes from
+  blinking red to steady amber. The throw itself (`relay` event, `thrown`) is a discharge (`arcCurve`: full for 70 ms,
+  ~120 ms in all; reduced 30 % with a soft attack): a shadowed spot at the panel pointing into the room (its shadow map is
+  only rendered on arc frames: `shadow.autoUpdate = false` on both shadowed lights) plus an unshadowed near glow, 16
+  blue-white sparks, burned into the afterimage like a shot, and counted by the flash governor (it waits for a free 1/3 s
+  slot; a shot inside 1/3 s after it is merged into its tail at 25 %). HUD beat: `RELAY B RESTORED · 2 OF 3` (4 s, larger),
+  then `POWER RESTORED · CALL THE LIFT` and `The lift is under the white light`.
+- **Afterimage** (`post.ts`, `curves.ts`): the flash frame is burned with its view depth; every frame an instanced 160x90 grid re-projects it through the current camera (rotation + translation), so the memory stays on the world. `memoryCurve` lasts `MEM_LIFE` 11 s (clear ~2 s, readable ~5 s, ghostly ~10 s); blur, drift, patchy erosion and the phosphene shift grow with age; the hunter is never re-drawn into it, but it is burned in harder at the capture: a creature mask (the skinned hunter
+  rendered alone, depth-tested against the flash frame) makes its body near-black, its lit dish pale and adds a thin pale
+  fringe outside its outline, so "where it was" stays a legible figure for seconds. The memory is held back while the live
+  light is still up (`memVisible = 1 - smoothstep(0.05, 0.6, core)`), and the re-projection grid interpolates the memory uv
+  screen-linearly: before, its perspective-correct interpolation and blur painted the lit wall over a thin dark figure in
+  8 px blocks in the flash frame itself.
 - **Dark adaptation** (`materials.ts` `adaptUniforms`, `curves.ts` `adaptStep`): a grey, noisy, albedo-free term on room surfaces only (walls, lintels, floors, ceilings, frames, doors, decals; props stay dark masses), fading out between 1.0 and 2.1 m; it starts 12 s after the last flash and builds over 10 s; a flash resets it (reduced-flash keeps 40 %). Optional settings field `darkAdaptation` (0..1.5, default 1; no UI). The old near "dark" light now lights only the viewmodel.
+- **The hunter's read** (`creature/`): black (~0.6 % albedo) but wet: a broad clearcoat sheen plus a compressed wet edge
+  (`cr_rim`) so its form shows at 5-8 m where it is otherwise black on a black corridor; thicker forelimbs, torso and
+  shoulder yoke, shallow rib grooves and no pale bone knobs (it read as a "skeleton scorpion"); the dish lining is paler
+  and its retro-reflection stronger; the eyeshine sprite now fades in from 5 m (was 8); `lunge` (charge) is lower with the
+  dish up at the prey and both forelimbs reaching. Debug: `__muzzleRender.poseHunter = {x, z, facing, posture, speed, mode}`
+  draws the creature there in that posture regardless of the sim (`scripts/shots.cjs --only creature|creature-mem`).
 - `world.doors` holds only doorways WITH a door: look states up with `doorAt(world.doors, doorwayIndex)` (`util.ts`), never `world.doors[doorwayIndex]`.
 - Debug URL params (with `?debug=1`): `adapt=0..1` forces the adaptation level, `adaptk=N` scales its strength, `memreproj=0..1` blends the memory between screen-locked and world-locked. `__muzzleRender` exposes `adapt` and `markers {total, lit}`. `node scripts/shots.cjs --only nav` (or `navmem`) renders the navigation set and `docs/screens/nav-luma.json`.
 

@@ -67,6 +67,23 @@ Fresh memory: cautious 55% wins (median win ~4m50s), cautious-slow 37.5% (~6m50s
 random 0%. Night 10 with memory vs same-seed control: cautious 37.5% vs 50.8%; same-spot hider 19% vs 52%.
 Hunter audible to the player ~40% of a run. Flash frame on medium: ~355 draw calls, ~115k triangles.
 
+## Tuning pass after Michael's first play (branch `tune/next`, rendering/HUD side)
+
+His reports: a relay throw did nothing he could see; relay rooms looked like every other door; he could not tell what
+the hunter was ("looked like a skeleton scorpion"; "it appears to be a flash").
+- Relay throw: a ~120 ms blue-white discharge lit FROM the panel (shadowed spot + near glow, sparks), burned into the
+  afterimage, counted by the 3/s flash governor; lever follows the hold with pre-arcs; status lamps light; red blink ->
+  steady amber; that room's doorway pips turn steady pale green-white; HUD `RELAY B RESTORED · 2 OF 3`, then
+  `POWER RESTORED · CALL THE LIFT`. Found and fixed: the lever never moved (the sim keeps hold progress on the player).
+- Relay rooms: larger double amber pips that breathe at 0.42 Hz, never dead; retro-reflective hazard frames and a big
+  yellow letter board beside each door (they return the flash at 15-20 m); red floor spill at open thresholds; the brief's
+  2nd line says what relay doors look like.
+- Hunter: found that the afterimage composite painted the lit wall over thin dark limbs in 8 px blocks IN THE FLASH FRAME
+  (perspective-correct uv in the re-projection grid + max() blending); fixed. Body: wet sheen + wet edge so its form shows
+  at 5-8 m, thicker limbs/torso, no pale bone knobs, shallow ribs, paler dish, lower charge pose reaching forward; the
+  memory burns it in as a black figure with a pale dish and fringe for seconds.
+- Verify: `node scripts/shots.cjs --only creature|creature-mem|relay|relaydoor|routes` (see the script header).
+
 ## Known weak spots / unverified
 
 - Never run on a real GPU: frame rate unknown. Quality tiers exist (low/medium/high).
@@ -74,7 +91,8 @@ Hunter audible to the player ~40% of a run. Flash frame on medium: ~355 draw cal
   Expected most synthetic: breath, hunter vocals, door creaks, casing tinkle.
 - Run length: bots win in 5-7 minutes; the brief asked for 12-20. A human in the dark will be slower;
   unknown by how much. One floor may be too small.
-- Hunter silhouette in the afterimage is weak; dish glint at 25 m is subtle.
+- Dish glint at 25 m is subtle. The hunter at 8 m straight down a long dark corridor is still mostly a wet glint and the
+  dish: there is nothing lit behind it to make a silhouette.
 - Varying routes does not protect the player as much as intended; the patient player sits on the
   half-of-fresh floor at night 10.
 - Pointer lock, fullscreen and raw mouse input only partly testable headless.

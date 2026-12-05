@@ -221,7 +221,9 @@ void main() {
   vec2 m = mix(c0, c1, position.xy);
   float a = zAt(c0), b = zAt(vec2(c1.x, c0.y)), c = zAt(vec2(c0.x, c1.y)), d = zAt(c1);
   float ratio = max(max(a, b), max(c, d)) / min(min(a, b), min(c, d));
-  vOk = 1.0 - smoothstep(1.12, 1.5, ratio);
+  // a cell spanning a depth edge only stretches into a "curtain" once the eye has MOVED (rotation has no parallax):
+  // standing still, trust it fully, or the edge of every remembered figure turns into an 8 px staircase
+  vOk = mix(1.0, 1.0 - smoothstep(1.12, 1.5, ratio), smoothstep(0.03, 0.3, length(uMemToCurT)));
   float z = zAt(m);
   vec3 pc = uMemToCur * vec3((m * 2.0 - 1.0) * uMemTan * z, -z) + uMemToCurT;
   gl_Position = uCurProj * vec4(pc, 1.0);

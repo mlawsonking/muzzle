@@ -66,8 +66,8 @@ const peakAge = (reduced: boolean): number => (reduced ? 0.05 : 0);
  */
 export function arcCurve(age: number, reduced: boolean): number {
   if (!(age >= 0)) return 0;
-  // normal: it strikes at once (60 % on its very first frame, full within 12 ms), like the muzzle flash
-  if (!reduced) return age > 0.2 ? 0 : (0.6 + 0.4 * smoothstep(0, 0.012, age)) * (age < 0.07 ? 1 : Math.exp(-(age - 0.07) / 0.025));
+  // normal: it strikes at once, full on its very first frame (one rise, like the muzzle flash)
+  if (!reduced) return age > 0.2 ? 0 : age < 0.07 ? 1 : Math.exp(-(age - 0.07) / 0.025);
   if (age > 0.5) return 0;
   return 0.3 * smoothstep(0, 0.05, age) * (age < 0.08 ? 1 : Math.exp(-(age - 0.08) / 0.07));
 }

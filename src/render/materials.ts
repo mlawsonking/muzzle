@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import * as T from './textures';
 import type { Quality } from './util';
+import { lightUniforms } from './lightcommon';
 
 /** Shared uniforms for the planar floor reflection (y = 0). */
 export const reflUniforms = {
@@ -49,6 +50,25 @@ export function injectAdapt(sh: THREE.WebGLProgramParametersWithUniforms): void 
       #include <opaque_fragment>`);
 }
 
+/**
+ * Retro-reflective paint (relay-room door frames and letter boards): sends the muzzle flash straight back at the
+ * eye beside it, so those markings still read in a flash from 15-20 m where diffuse paint is a suggestion. Driven
+ * only by the flash (zero in the dark), compressed with distance: about 3x diffuse paint at 15 m, little extra up close.
+ */
+export function injectRetro(sh: THREE.WebGLProgramParametersWithUniforms): void {
+  sh.uniforms.uLColor = lightUniforms.uLColor;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uLColor;')
+    .replace('#include <opaque_fragment>', `
+      {
+        float rtD = length(vViewPosition);
+        float rtE = dot(uLColor, vec3(0.3, 0.59, 0.11)) / max(rtD * rtD, 0.5);
+        float rtF = sqrt(max(dot(normalize(nonPerturbedNormal), normalize(vViewPosition)) * -1.0, 0.0));
+        outgoingLight += diffuseColor.rgb * 0.55 * rtF * rtE / (rtE + 0.3);
+      }
+      #include <opaque_fragment>`);
+}
+
 /** Inject a planar-reflection term weighted by gloss (1 - roughness) and Fresnel. */
 export function makeReflective(m: THREE.MeshStandardMaterial, strength = 1, distort = 0.04): void {
   m.onBeforeCompile = (sh) => {
@@ -81,7 +101,7 @@ export type MatKey =
   | 'floorConcrete' | 'floorWet' | 'floorTile' | 'floorTileLab' | 'grate' | 'grateOpen'
   | 'ceilConcrete' | 'ceilTiles' | 'foam'
   | 'metalGrey' | 'metalGreen' | 'metalBlue' | 'metalBeige' | 'metalDark' | 'metalRed' | 'steel'
-  | 'locker' | 'rack' | 'hazard' | 'tank' | 'wood' | 'laminate' | 'rubber' | 'glass' | 'cardboard' | 'paper' | 'pillar';
+  | 'locker' | 'rack' | 'hazard' | 'tank' | 'wood' | 'laminate' | 'rubber' | 'glass' | 'cardboard' | 'paper' | 'pillar' | 'hazardRetro';
 
 export interface MatLib {
   get(k: MatKey): THREE.MeshStandardMaterial;
@@ -136,6 +156,13 @@ export function createMaterials(quality: Quality, maxAniso: number): MatLib {
   std('locker', T.lockerDoor(S, 111), { color: 0x5f7180 });
   std('rack', T.rackFront(S, 121));
   std('hazard', T.hazard(S, 131));
+  {
+    const m = mats.get('hazard')!.clone();
+    m.name = 'hazardRetro';
+    m.onBeforeCompile = (sh) => injectRetro(sh);
+    m.customProgramCacheKey = () => 'hazardRetro';
+    mats.set('hazardRetro', m); disposables.push(m);
+  }
   std('tank', T.tankSteel(S, 141));
   std('wood', T.crateWood(S, 101));
   std('laminate', T.laminate(S, 151));

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vmath, type DoorFrame, type Level, type PropDef, type Rect, type RoomDef, type World } from '../sim';
-import { injectAdapt, type MatKey, type MatLib } from './materials';
+import { injectAdapt, injectRetro, type MatKey, type MatLib } from './materials';
 import * as S from './signs';
 import { doorAt, hashStr, rng, smoothstep } from './util';
 
@@ -232,7 +232,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     const yaw = Math.atan2(-uz, ux); // local +x along the opening
     // relay rooms are marked at every entrance: hazard-striped frames (plus a glyph, see buildSigns)
     const relayDoor = def.relays.some((r) => r.roomId === d.a || r.roomId === d.b);
-    const frameMat: MatKey = heavy || isLift || relayDoor ? 'hazard' : 'metalDark';
+    const frameMat: MatKey = relayDoor ? 'hazardRetro' : heavy || isLift ? 'hazard' : 'metalDark';
     const depth = 0.24, jw = 0.1;
     const fb = new Buckets(true);
     const dg = new THREE.Group(); dg.name = 'door:' + d.id;
@@ -517,7 +517,10 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   }
 
   // ------------------------------------------------------------------ signage + story decals
-  buildSigns(level, atlas, decals);
+  // retro-reflective decals (relay letter boards and glyphs): their own batch and material
+  const rdecalsByRoom = new Map<string, S.DecalBatch>();
+  const rdecals = (roomId: string): S.DecalBatch => { let d = rdecalsByRoom.get(roomId); if (!d) rdecalsByRoom.set(roomId, (d = new S.DecalBatch())); return d; };
+  buildSigns(level, atlas, decals, rdecals);
   for (const b of buildBoards(level, disposables)) roomGroups.get(b.roomId)!.add(b.mesh);
   const atlasTex = atlas.texture(); disposables.push(atlasTex);
   const decalMat = new THREE.MeshStandardMaterial({ map: atlasTex, transparent: true, depthWrite: false, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
@@ -525,6 +528,17 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   decalMat.onBeforeCompile = (sh) => injectAdapt(sh);
   decalMat.customProgramCacheKey = () => 'decal|adapt';
   disposables.push(decalMat);
+  const decalRetroMat = decalMat.clone();
+  decalRetroMat.onBeforeCompile = (sh) => { injectAdapt(sh); injectRetro(sh); };
+  decalRetroMat.customProgramCacheKey = () => 'decal|adapt|retro';
+  disposables.push(decalRetroMat);
+  for (const [roomId, batch] of rdecalsByRoom) {
+    if (batch.empty) continue;
+    const g = batch.geometry(); disposables.push(g);
+    const mesh = new THREE.Mesh(g, decalRetroMat);
+    mesh.receiveShadow = true; mesh.renderOrder = 1; mesh.matrixAutoUpdate = false;
+    roomGroups.get(roomId)!.add(mesh);
+  }
   for (const [roomId, batch] of decalsByRoom) {
     if (batch.empty) continue;
     const g = batch.geometry(); disposables.push(g);
@@ -981,7 +995,7 @@ function buildWedges(level: Level, room: RoomDef, lib: MatLib, detail: number): 
 }
 
 // ================================================================================================
-function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch): void {
+function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, rdecals: (roomId: string) => S.DecalBatch = decals): void {
   const def = level.def;
   const room = (id: string): RoomDef => def.rooms[level.roomIndex[id]!]!;
   const NAMES: Record<string, string> = { flooded_hall: 'PUMP HALL', lower_corridor: 'DRAINAGE WALK', stairwell: 'STAIRWELL B' };
@@ -1022,7 +1036,7 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
     }
   }
 
-  wayfinding(level, atlas, decals, wallAt, claim);
+  wayfinding(level, atlas, decals, wallAt, claim, rdecals);
 
   // big spray stencils on the longest wall of large rooms
   const big: [string, string, string][] = [
@@ -1141,7 +1155,7 @@ function routeTable(level: Level): (from: string, to: string) => number | null {
 
 /** Direction stencils beside doorways in corridors and junction rooms; relay glyphs over relay-room doors. */
 function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, wallAt: (roomId: string, x: number, z: number, nx: number, nz: number, margin: number) => boolean,
-  claim: (roomId: string, x: number, z: number, nx: number, nz: number, w: number, y0: number, y1: number, test?: boolean) => boolean): void {
+  claim: (roomId: string, x: number, z: number, nx: number, nz: number, w: number, y0: number, y1: number, test?: boolean) => boolean, rdecals: (roomId: string) => S.DecalBatch = decals): void {
   const def = level.def;
   const next = routeTable(level);
   const targets = [
@@ -1189,10 +1203,10 @@ function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
       const or = def.rooms[level.roomIndex[outside]!]!;
       const rc = { x: (or.rect.x0 + or.rect.x1) / 2, z: (or.rect.z0 + or.rect.z1) / 2 };
       const nx = d.normalAxis === 'x' ? Math.sign(rc.x - d.at.x) : 0, nz = d.normalAxis === 'z' ? Math.sign(rc.z - d.at.z) : 0;
-      if (or.ceiling >= 2.75) decals(outside).wall(d.at.x, Math.min(or.ceiling - 0.22, 2.55), d.at.z, nx, nz, 0.34, 0.34, reg);
+      if (or.ceiling >= 2.75) rdecals(outside).wall(d.at.x, Math.min(or.ceiling - 0.22, 2.55), d.at.z, nx, nz, 0.34, 0.34, reg);
       else {
         const x = d.normalAxis === 'z' ? d.at.x - (d.width / 2 + 0.35) : d.at.x, z = d.normalAxis === 'x' ? d.at.z - (d.width / 2 + 0.35) : d.at.z;
-        if (wallAt(outside, x, z, nx, nz, 0.2)) decals(outside).wall(x, 1.3, z, nx, nz, 0.3, 0.3, reg);
+        if (wallAt(outside, x, z, nx, nz, 0.2)) rdecals(outside).wall(x, 1.3, z, nx, nz, 0.3, 0.3, reg);
       }
       // a big stencilled letter beside the door, chest height: hazard yellow with a black letter, the one shape on
       // that wall that reads in a single flash from 15 m ("this is relay A")
@@ -1205,7 +1219,7 @@ function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
         const x = d.normalAxis === 'z' ? d.at.x + side * off : d.at.x, z = d.normalAxis === 'x' ? d.at.z + side * off : d.at.z;
         if (!wallAt(outside, x, z, nx, nz, BW / 2 + 0.05)) continue;
         if (!claim(outside, x, z, nx, nz, BW, y0, y1)) continue;
-        decals(outside).wall(x, (y0 + y1) / 2, z, nx, nz, BW, BH, big);
+        rdecals(outside).wall(x, (y0 + y1) / 2, z, nx, nz, BW, BH, big);
         placedBig = true;
       }
     }

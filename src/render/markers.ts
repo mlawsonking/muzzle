@@ -81,7 +81,7 @@ const HEX: Record<MarkerColor, number> = { green: 0x30ff6a, amber: 0xffa424, whi
 const DONE_HEX = 0xc8ffd8;
 const DONE_GAIN = 1.5;
 /** HDR core intensity per colour (white reads brighter to the eye: kept a little lower) */
-const GAIN: Record<MarkerColor, number> = { green: 2.0, amber: 2.1, white: 1.6 };
+const GAIN: Record<MarkerColor, number> = { green: 2.0, amber: 2.6, white: 1.6 };
 
 const VS = /* glsl */ `
 attribute vec3 aCenter; attribute vec2 aNormal; attribute vec3 aColor; attribute float aLevel; attribute float aDouble;
@@ -94,10 +94,10 @@ void main() {
   float face = smoothstep(-0.03, 0.1, dot(toCam / max(length(toCam), 1e-4), aNormal));
   if (aLevel * face <= 0.002 || d < 0.1) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); return; }
   float px = d * uPxPerTan;                                  // metres per pixel at this distance
-  // a 10 x 2.4 cm bar, never under ~4 x 2 px; relay rooms: two 13 x 4 cm bars side by side (34 cm overall),
-  // never under ~14 x 4 px, so the pair still reads as a pair at 15-25 m
-  vec2 core = aDouble > 0.5 ? max(vec2(0.17, 0.02), vec2(7.0, 2.0) * px) : max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);
-  float area = aDouble > 0.5 ? (0.17 * 0.02) / (core.x * core.y) : (0.05 * 0.012) / (core.x * core.y);
+  // a 10 x 2.4 cm bar, never under ~4 x 2 px; relay rooms: two bars side by side (44 x 5.6 cm overall),
+  // never under ~20 x 5 px, so the pair still reads as a pair at 15-25 m
+  vec2 core = aDouble > 0.5 ? max(vec2(0.22, 0.028), vec2(10.0, 2.6) * px) : max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);
+  float area = aDouble > 0.5 ? (0.22 * 0.028) / (core.x * core.y) : (0.05 * 0.012) / (core.x * core.y);
   float halo = max(aDouble > 0.5 ? 0.16 : 0.09, 5.0 * px);
   vDouble = aDouble;
   vec2 ext = core + halo;

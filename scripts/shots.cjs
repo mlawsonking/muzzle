@@ -8,6 +8,10 @@
  * Machine Hall), the same views after 25 s of darkness (dark adaptation) plus contrast-STRETCHED copies, the flash
  * frame, a flash then a 90-degree turn and 3 m walk with the memory at +1/+3/+6/+10 s (+ a fullbright reference),
  * and the mean-luminance table (written to docs/screens/nav-luma.json).
+ * Hunter read (--only creature [--filter regex], creature-mem): posed at 3/5/8 m in the Spine, Machine Hall and Hydrophone
+ * Lab, roam/stalk/charge/wind-up, flash frame (+ memory at +1 s/+3 s). Relays (--only relay): the throw (hold, arc, +0.5 s,
+ * +3 s) by the thrower, from 3 m and from the doorway, plus a per-tick luminance check of the arc; --only relaydoor: relay
+ * doors from 15-25 m, dark and flash, before/after; --only routes: six flashes along the walk from the lobby to each relay.
  * Usage: node scripts/shots.cjs [--only name] [--quality low|medium|high] [--stats]
  *                               [--extra "&memreproj=0"] [--prefix tag-]
  */
@@ -407,7 +411,7 @@ const LOCATIONS = [
         for (let ri = 0; ri < 3; ri++) {
           const pts = await page.evaluate((ri) => {
             const m = window.__muzzle, w = m.world, lv = w.level, r = lv.def.relays[ri];
-            const from = lv.def.playerSpawn, to = { x: r.pos.x + Math.sin(r.facingYaw) * -1.0, z: r.pos.z + Math.cos(r.facingYaw) * -1.0 };
+            const from = lv.def.playerSpawn.pos, to = { x: r.pos.x + Math.sin(r.facingYaw) * -1.0, z: r.pos.z + Math.cos(r.facingYaw) * -1.0 };
             const path = [{ x: from.x, z: from.z }, ...(lv.nav(0.3).findPath(from, to) || [])];
             const seg = []; let total = 0;
             for (let i = 1; i < path.length; i++) { const l = Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z); seg.push(l); total += l; }

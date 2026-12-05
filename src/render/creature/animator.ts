@@ -24,7 +24,7 @@ const P = (o: Params): Params => o;
 const TABLE: Record<Posture, Params> = {
   upright: P({ hipH: 0.97, pitchP: 0.28, pitchS: 0.5, curl: 0.4, armPlant: 0, raise: 0, reach: 0, shrug: 0.3, footSpread: 0.15, handSpread: 0.45, handFwd: 0.3, headPitch: -0.08, heel: 0.95, kneeSplay: 0.25, elbowUp: 0, headRoll: 0, neckFwd: 0.2 }),
   // default locomotion: forelimb-led, shoulders high over folded hind legs, dish slung low and forward
-  low: P({ hipH: 0.6, pitchP: 0.72, pitchS: 0.3, curl: 0.12, armPlant: 1, raise: 0, reach: 0, shrug: 0.7, footSpread: 0.22, handSpread: 0.4, handFwd: 0.46, headPitch: -0.5, heel: 1.1, kneeSplay: 0.75, elbowUp: 1, headRoll: 0, neckFwd: 0.75 }),
+  low: P({ hipH: 0.6, pitchP: 0.72, pitchS: 0.3, curl: 0.12, armPlant: 1, raise: 0, reach: 0, shrug: 0.7, footSpread: 0.22, handSpread: 0.4, handFwd: 0.46, headPitch: -0.22, heel: 1.1, kneeSplay: 0.75, elbowUp: 1, headRoll: 0, neckFwd: 0.75 }),
   // the occasional full-height stop: rigid, tall, arms hanging to the floor, dish cocked
   listenTall: P({ hipH: 1.06, pitchP: 0.04, pitchS: 0.12, curl: 0.12, armPlant: 0, raise: 0, reach: 0, shrug: 0.65, footSpread: 0.17, handSpread: 0.45, handFwd: 0.3, headPitch: 0.08, heel: 1.2, kneeSplay: 0.2, elbowUp: 0, headRoll: 0.34, neckFwd: 0.05 }),
   listening: P({ hipH: 0.56, pitchP: 0.72, pitchS: 0.3, curl: 0.3, armPlant: 1, raise: 0, reach: 0, shrug: 0.8, footSpread: 0.26, handSpread: 0.44, handFwd: 0.34, headPitch: 0.12, heel: 1.15, kneeSplay: 0.8, elbowUp: 1, headRoll: 0.38, neckFwd: 0.1 }),

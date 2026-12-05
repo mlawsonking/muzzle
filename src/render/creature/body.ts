@@ -395,12 +395,12 @@ export function buildCreatureGeometry(quality: Quality): CreatureGeometry {
     const base = 0.004 + 0.004 * blot; // ~0.6 %: black, but a black that takes a sheen
     let rr = base + (0.03 - base) * pale, gg = base + (0.026 - base) * pale, bb = base * 1.15 + (0.026 - base) * pale;
     // dish membrane: a dim, bruised grey that reads as an empty pale face in a flash
-    const dv = dishIn * (1 - 0.75 * vein);
+    const dv = dishIn * (1 - 0.4 * vein); // the dish reads as ONE pale concave face first, tissue second
     rr = rr + (0.075 - rr) * dv; gg = gg + (0.068 - gg) * dv; bb = bb + (0.066 - bb) * dv;
     const dark = Math.max(apertureDark, slit * 0.85);
     rr *= ao * (1 - dark); gg *= ao * (1 - dark); bb *= ao * (1 - dark);
     color[i * 3] = rr; color[i * 3 + 1] = gg; color[i * 3 + 2] = bb;
-    retro[i] = dishIn * (1 - 0.35 * vein) * (1 - apertureDark);
+    retro[i] = dishIn * (1 - 0.2 * vein) * (1 - apertureDark);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
