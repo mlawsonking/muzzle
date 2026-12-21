@@ -64,6 +64,31 @@ describe('the Auditor\'s mix (presentation only)', () => {
     }
     expect(hunterOutputDb(140)).toBeLessThan(outputDb(SOUND_LOUDNESS['gunshot']) - 4);
   });
+  it('night is a compressed copy of full: same ordering, smaller but sensible gaps, gunshot clearly on top', () => {
+    // same order everywhere, every step compressed (night slope <= full slope, never negative)
+    for (let p = 0; p <= 140; p += 0.5) {
+      const dFull = hunterOutputDb(p + 0.5) - hunterOutputDb(p), dNight = hunterOutputDb(p + 0.5, 'night') - hunterOutputDb(p, 'night');
+      expect(dNight).toBeGreaterThanOrEqual(0);
+      expect(dNight).toBeLessThanOrEqual(dFull + 1e-9);
+    }
+    const P = (kind: string, db: number, m: number): number => at(db, m) + (HUNTER_PRESENT_DB[kind] ?? 0);
+    const gunN = outputDb(SOUND_LOUDNESS['gunshot'], 'night');
+    const click10 = hunterOutputDb(P('hunter-click', SOUND_LOUDNESS['hunter-click'], 10), 'night');
+    const shriek3 = hunterOutputDb(P('hunter-shriek', SOUND_LOUDNESS['hunter-shriek'], 3), 'night');
+    const shriek10 = hunterOutputDb(P('hunter-shriek', SOUND_LOUDNESS['hunter-shriek'], 10), 'night');
+    const strike1 = hunterOutputDb(P('hunter-strike', SOUND_LOUDNESS['hunter-strike'], 1.2), 'night');
+    // the old night curve (0.6:1 toward -23) put the click 8.7 dB under the gunshot's input level; now 12-17
+    expect(gunN - click10).toBeGreaterThanOrEqual(12);
+    expect(gunN - click10).toBeLessThanOrEqual(17);
+    // the shriek is second: under the gunshot by >= 7 dB going in (the night compressor squeezes this to ~3 out),
+    // over a click at the same distance by >= 5 dB
+    expect(gunN - shriek3).toBeGreaterThanOrEqual(7);
+    expect(shriek10 - click10).toBeGreaterThanOrEqual(5);
+    expect(gunN - strike1).toBeGreaterThanOrEqual(8);
+    // and night stays narrower than full at the hunter's end too
+    const clickFull = hunterOutputDb(P('hunter-click', SOUND_LOUDNESS['hunter-click'], 10));
+    expect(gunN - click10).toBeLessThan(outputDb(SOUND_LOUDNESS['gunshot']) - clickFull + 1e-9);
+  });
   it('lifts a click at 10 m by > 14 dB over the global curve (the cause of the inaudible hunter)', () => {
     const p = at(SOUND_LOUDNESS['hunter-click'], 10);
     expect(hunterOutputDb(p + (HUNTER_PRESENT_DB['hunter-click'] ?? 0)) - outputDb(p)).toBeGreaterThan(14);
