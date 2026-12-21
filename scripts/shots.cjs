@@ -443,8 +443,8 @@ const LOCATIONS = [
       if (only === 'wayfind') {
         // route signage: for each route from the lobby, a flash frame at the lobby exit and at every junction on it,
         // facing the way of travel; both ends of the Spine; each relay room's door from ~15 m along its corridor;
-        // the plan boards. Junction frames stand ~4 m before that junction's hanging sign (the reading distance: from
-        // ~6 m on, anything straight ahead sits in the lit muzzle smoke of the flash frame). Files way-*.png (the
+        // the plan boards. Junction frames stand ~4 m before that junction's hanging sign (the reading distance).
+        // Files way-*.png (the
         // verdicts are written down by a person looking at them).
         console.log('wayfinding: junction flashes');
         await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });

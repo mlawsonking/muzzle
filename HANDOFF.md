@@ -27,7 +27,7 @@ offline audio analysis, bots). See "Unverified" below; be honest with him about 
 npm ci
 npm run dev            # play locally
 npm run build          # typecheck + dist/ (static, relative base, ~960 kB without maps)
-npm test               # vitest, 149 tests
+npm test               # vitest, 160 tests
 npm run sim -- --runs 60 --bot cautious [--nights 10]   # headless bot stats
 node scripts/playtest.cjs      # bot drives the live game in headless Chromium
 node scripts/shots.cjs         # screenshot sets into docs/screens/
@@ -139,10 +139,40 @@ to be worked WITH on changes (propose and discuss; do not just run with a remark
   shriek/strike), relay arc and relay-room markings, creature readability, a "it, ten metres away" volume test.
 - Agreed direction: constant audible presence with a distance gradient; silence = it is listening.
 - Built (this branch): The Descent, the playable tutorial (see the section below). Not yet played by him.
-- Known gaps on the trial: `night` dynamic range puts the hunter level with the gunshot; hunter hard to
-  read at 8 m+ in dark corridors; direction signs missing along routes to relays B and C; quiet novice bot
-  still dies at ~2m30s; nothing verified on a real GPU beyond his own play.
+- Built (merged from `tune/wayfinding`): route wayfinding on M1, see "Route wayfinding" below. Also from that branch:
+  the `night` audio range is a compressed copy of `full` (a hunter click at 10 m sits ~14 dB under the gunshot, was 9;
+  `src/audio/mapping.ts`, checked in tests/audio.test.ts and `scripts/audio-render.cjs`).
+- Gun smoke no longer hides the corridor ahead in the flash frame (`src/render/fx.ts`): it is thrown forward less far,
+  bursts open in its first 0.2 s, and toward the frame centre each puff is half as dense while the puffs stacked on
+  the line of sight share one budget (`smokeAxisK`), so the centre's total cover stays under ~0.15
+  (tests/smoke.test.ts). Off-axis and at the muzzle it looks as before; the next flash still lights old smoke.
+- Known gaps on the trial: hunter hard to read at 8 m+ in dark corridors; quiet novice bot still dies at ~2m30s;
+  nothing verified on a real GPU beyond his own play; nobody has played with the route signage yet.
 - Merge `tune/next` to main only when he says the trial is the better game.
+
+## Route wayfinding (M1, merged into `tune/next` from `tune/wayfinding`)
+
+Why: he could not find relays B and C. What: signage placed BY RULE from the level graph (it stays right if the floor
+changes): every route (lobby to each relay, relay to relay, relay to the lift) is the shortest walk through unlocked,
+unbarred doorways. Directory signs on the wall facing each route turn (hanging 3.5 m ahead when that wall is > 9 m
+away); double-sided hanging signs at each cluster of side doors in the Spine and North Corridor; blade signs beside
+route doorways; yellow RELAY blades with the letter beside every relay-room door; painted floor lines from the lobby
+to each relay (A solid yellow, B dashed white, C double red-orange: readable without colour) with a chevron and letter
+every ~6 m; a third floor plan at the east end of the North Corridor; relay doorway double pips read as two at 20 m.
+All of it is decals and plates in the existing per-room batches: no new draw calls.
+- Code: `src/render/routes.ts` (pure route rules, tests/routes.test.ts), `src/render/routesigns.ts` (placement and
+  painting, plus `wallSpace`: the shared wall claim; barred openings are pre-claimed so nothing goes on them),
+  `src/render/levelgeo.ts` (M1: authored signage + route signs; any other floor: route signs only),
+  `src/render/markers.ts` (relay pips). `root.userData.routeSigns` holds the placement report.
+- On The Descent the rule yields two plain RELAY blades (outside the relay room's two doors) and nothing else: every
+  route there runs through doors the director unlocks later, so no route exists when the floor is built. Tested
+  (tests/routes.test.ts): both floors build, nothing on or across bars, nothing outside its room or above its ceiling.
+- Verify: `node scripts/shots.cjs --only wayfind [--filter regex]` (way-*.png: lobby exit, every junction of each
+  route, relay doors from 15 m, plan boards, dark pips).
+- Screens kept: docs/screens/way-B2-lobby-exit, way-A4/A5 (North Corridor), way-B4/B5 and way-C5 (Spine), way-C6
+  (Pump Hall), way-door-B-15m (all flash frames, 1280x720).
+- Draw calls (medium, flash frame, headless): Spine 335 calls / 117k triangles (`shots.cjs --stats`); busiest
+  Descent flash frame 156 calls / 109k triangles (beat 2, facing west).
 
 ## The Descent (playable tutorial, branch `tune/next`)
 
