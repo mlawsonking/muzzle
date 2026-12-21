@@ -40,7 +40,7 @@ Presentation layers import only from `src/sim/index.ts` (the public API) and `sr
 
 World
 - `createWorld({ seed, level?, brain?, memory?, mode? }): World` — `level` is a `Level` or `LevelDef` (default M1); `brain` is a `HunterBrain` or `(hunterId) => HunterBrain` (default `AuditorBrain`); `memory` is fed to `brain.deserialize` (a corrupt blob means fresh memory); `mode` `'night'` (default) or `'descent'` (no automatic win on boarding: its director ends it).
-- `createDescentWorld(seed, beat = 1): World` — The Descent at the start of a beat (the checkpoint mechanism; see "The Descent"). `descentOf(world)` → its `DescentDirector` or null.
+- `createDescentWorld(seed, beat = 1, attempt = 1): World` — The Descent at the start of a beat (the checkpoint mechanism; see "The Descent"). `descentOf(world)` → its `DescentDirector` or null.
 - `step(world, input): SimEvent[]` — advance one tick, return that tick's events. Frozen (returns `[]`) once `phase !== 'playing'`.
 - `makeInput(partial)`, `NEUTRAL_INPUT` — build `Input` structs.
 - `teleportPlayer(world, x, z, yaw?)`, `teleportHunter(world, x, z, i?)` — debug/test; return false if the body does not fit.
@@ -218,13 +218,15 @@ Gallery, Long Walk, Relay Room, Lift Lobby, Lift Car; one relay; a 15 s lift), b
 - `src/sim/descent/director.ts` — `DescentDirector` (a `WorldScript`): the beat state machine, pure and deterministic.
   Beats: 1 light (fire; walk by memory; green = way out) · 2 hearing it (it walks the passage behind the bars; turn to it) ·
   3 it hears you (fire once: it slams to the bars; be still until it leaves) · 4 letting it pass (against the wall; it walks
-  the gallery, stops beside you, listens, passes; any sound you make = fail) · 5 the scream (shriek + charge from behind;
-  a hit staggers it 2.4 s; get through the relay door and shut it; no hit = fail, 3 hits = it commits = fail, door left
-  open = fail; reload taught if low) · 6 the relay (hold E; the arc) · 7 the lift (call; it comes from far away timed to
+  the gallery, stops beside you, listens, passes; any sound you make = fail) · 5 the scream (it follows quietly and waits
+  at the end of the gallery behind you; when you are well down the Long Walk it shrieks and charges, 3.6 m/s; a hit, or a
+  shot within 0.8 m of it, staggers it 3 s; it then pursues at 1.6 m/s; get through the relay door and shut it; no hit =
+  fail, 3 hits = it commits = fail, door left open = fail; reload taught if low) · 6 the relay (hold E; the arc) · 7 the lift (call; it comes from far away timed to
   arrive just after the doors open; get in; the doors close on it). Beats advance only on what the player did. It names
   lines (`DescentLine`, `DescentFail`); the words are in `src/ui/descent-lines.ts`. A fail sets `fail` (and a strike
   kills for real behind the fade); the game waits `DESCENT_FAIL_TICKS` (3.5 s: fade + one line) and re-creates the world
-  with `createDescentWorld(seed, beat)`. The end (doors shut, +2.6 s) sets `done` and phase `won` without a `win` event;
+  with `createDescentWorld(seed, beat, attempt)`; a retry (attempt ≥ 2) is gentler where timing beat the player
+  (beat 5: charge 3.0 m/s, stagger 3.4 s, pursuit 1.3 m/s; beat 7: it arrives 1.3 s later). The end (doors shut, +2.6 s) sets `done` and phase `won` without a `win` event;
   the lift machinery keeps running while the game holds black for `DESCENT_END_TICKS`, then Night 1 starts.
 - `src/sim/hunter/tutorial.ts` — `TutorialBrain`: a scripted puppet (orders `idle`/`hold`/`walk`/`charge`/`pursue`),
   never the Auditor; it may read the player's position; it writes the same presentation hints (posture, headYaw,

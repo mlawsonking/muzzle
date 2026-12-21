@@ -184,7 +184,9 @@ async function focusInfo(page) {
 
       // begin (first run) -> The Descent at once, no brief (Enter is a user gesture: real pointer lock)
       check(await page.evaluate(() => [...document.querySelectorAll('[data-view=title] button')].filter((b) => b.textContent === 'The Descent' && !b.hidden).length) === 0, 'first run: no separate "The Descent" entry on the title yet (Begin runs it)');
-      await page.evaluate(() => document.querySelector('[data-view=title] [data-primary]').focus());
+      // the sim is held (debug) so the DescentBot does not fire before the lock check: the first flash frame compiles
+      // shaders for seconds in software GL and would starve the page while the lock is being granted
+      await page.evaluate(() => { window.__muzzle.stepPaused = true; document.querySelector('[data-view=title] [data-primary]').focus(); });
       await page.keyboard.press('Enter');
       await waitScreen(page, 'playing');
       check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'first run: Begin acquired real pointer lock and started The Descent');
@@ -430,7 +432,7 @@ async function focusInfo(page) {
       await waitScreen(page, 'paused');
       await page.click('[data-view=pause] .menu button:last-child'); // Quit to title
       await waitView(page, 'title');
-      await page.evaluate(() => [...document.querySelectorAll('[data-view=title] button')].find((b) => b.textContent === 'The Descent').click());
+      await page.click('[data-view=title] button:text-is("The Descent")'); // a real click: the gesture that grants the lock
       await waitScreen(page, 'playing');
       check((await state(page)).mode === 'descent', 'title "The Descent" replays the prologue');
       await page.evaluate(() => document.exitPointerLock());
@@ -438,7 +440,7 @@ async function focusInfo(page) {
       const skip = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-view=pause] button')].find((x) => x.textContent === 'Skip The Descent'); return b && !b.hidden && b.offsetParent !== null; });
       check(skip, 'pause in a replayed Descent offers "Skip The Descent"');
       const nights0 = await page.evaluate(() => JSON.parse(localStorage.getItem('muzzle.meta.v1')).nightsPlayed || 0);
-      await page.evaluate(() => [...document.querySelectorAll('[data-view=pause] button')].find((x) => x.textContent === 'Skip The Descent').click());
+      await page.click('[data-view=pause] button:text-is("Skip The Descent")');
       await waitScreen(page, 'playing');
       const sk = await page.evaluate(() => ({ s: window.__muzzle.getState(), meta: JSON.parse(localStorage.getItem('muzzle.meta.v1')) }));
       check(sk.s.mode === 'night' && sk.meta.nightsPlayed === nights0 + 1 && sk.meta.descents === 1, `skip -> straight into a night (${sk.s.mode}, nights ${sk.meta.nightsPlayed}, descents ${sk.meta.descents})`);
