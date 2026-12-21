@@ -390,7 +390,13 @@ export class Game {
     const sampled = this.input.sample(first);
     if (this.mode === 'descent') {
       const drive = this.descentDriver && this.world.phase === 'playing' && !descentOf(this.world)?.fail;
-      const ev = step(this.world, drive ? makeInput(this.descentDriver!.act(this.world, this.lastTickEvents)) : sampled);
+      let inp = sampled;
+      if (drive) {
+        inp = makeInput(this.descentDriver!.act(this.world, this.lastTickEvents));
+        // debug captures may add a shot on top of the bot's input (__muzzle.pulse('fire'))
+        if (sampled.fire) inp.fire = true;
+      }
+      const ev = step(this.world, inp);
       this.lastTickEvents = ev;
       this.descentTick();
       return ev;

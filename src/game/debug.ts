@@ -3,11 +3,13 @@
  *   window.__muzzle = { world, settings, game, setInput, look, pulse, teleport, fullbright,
  *                       stepPaused, step, getState, ready }
  */
-import { hashWorld, roomAt, teleportHunter, teleportPlayer, type Input, type SimEvent } from '../sim';
+import { descentOf, hashWorld, roomAt, teleportHunter, teleportPlayer, type DescentStatus, type Input, type SimEvent } from '../sim';
 import type { Game } from './game';
 
 export interface MuzzleDebugState {
   phase: string;
+  /** 'night' or 'descent' (additive) */
+  mode: string;
   screen: string;
   tick: number;
   time: number;
@@ -43,6 +45,8 @@ export interface MuzzleDebug {
   teleportHunter(x: number, z: number): boolean;
   /** additive: hashWorld(world), to compare a live run tick-for-tick with a headless one */
   hash(): string;
+  /** additive: The Descent's director status (beat, sub-step, line, fail, done), or null on a night */
+  descent(): (DescentStatus & { curtain: boolean }) | null;
   ready: boolean;
 }
 
@@ -66,7 +70,7 @@ export function installDebug(game: Game): MuzzleDebug {
     getState() {
       const w = game.world, p = w.player, h = w.hunters[0];
       return {
-        phase: w.phase, screen: game.screen, tick: w.tick, time: w.time,
+        phase: w.phase, mode: w.mode, screen: game.screen, tick: w.tick, time: w.time,
         player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, room: roomAt(w.level, p.pos)?.id ?? null, mode: p.mode, mag: p.weapon.mag, reloading: p.weapon.reloading, flash: p.weapon.flash, stamina: p.stamina },
         hunter: h ? { x: h.pos.x, z: h.pos.z, mode: h.mode, room: h.roomId, alert: h.alert } : null,
         relaysDone: w.relays.filter((r) => r.thrown).length, relaysTotal: w.relays.length,
@@ -76,6 +80,10 @@ export function installDebug(game: Game): MuzzleDebug {
     overlay(text, map) { game.overlay?.setText(text); if (map !== undefined) game.overlay?.setMap(map); },
     teleportHunter(x, z) { return teleportHunter(game.world, x, z); },
     hash() { return String(hashWorld(game.world)); },
+    descent() {
+      const d = descentOf(game.world);
+      return d ? { ...d.status(), curtain: !!document.querySelector('#ui .curtain.on') } : null;
+    },
     ready: true,
   };
   (window as unknown as { __muzzle: MuzzleDebug }).__muzzle = api;
