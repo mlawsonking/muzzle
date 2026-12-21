@@ -53,12 +53,18 @@ export interface UIHandlers {
   onToggleFullscreen?(): void;
   /** play the gunshot-level test sound through the game's audio engine; return false to let the UI synthesise one */
   onTestSound?(kind?: 'gunshot' | 'hunter'): boolean;
+  /** OPTIONAL (additive): start The Descent (the playable prologue) from the title */
+  onStartDescent?(): void;
+  /** OPTIONAL (additive): skip the rest of The Descent (pause; only once it was completed once) and go to the night */
+  onSkipDescent?(): void;
 }
 /** OPTIONAL (additive) out-of-band notices from the game to the UI. */
 export type UINotice =
   | { kind: 'lock-failed'; reason: 'unsupported' | 'denied' | 'cooldown' }
   | { kind: 'lock-pending' }
-  | { kind: 'fatal'; title: string; detail: string };
+  | { kind: 'fatal'; title: string; detail: string }
+  /** The Descent: fade to black with one line (a failed beat; '' for the lift going down), or lift the black */
+  | { kind: 'curtain'; on: boolean; text?: string };
 export interface UI {
   show(screen: Screen, world?: World): void;
   /** per-frame HUD update */

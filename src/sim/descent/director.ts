@@ -452,10 +452,11 @@ export class DescentDirector implements WorldScript {
       // the hunter comes on to the doors as they shut (a puppet: it never reaches through a closed door)
       if (b.order.kind === 'hold' && t - this.mark > 0.4 && dist(h.pos, M.liftDoorOut) > 0.6) b.command({ kind: 'walk', to: [M.liftDoorOut], speed: 3.4, stepDb: 6, posture: 'lunge', mode: 'charge', then: 'hold', face: { x: 1.5, z: 44.5 } }, t);
       if (!st.open && st.openAmount <= 0 && t - this.mark > 2.6) {
+        // the lift goes down: its machinery runs on (presentation reads lift.phase) while the game holds the black.
+        // No 'win' event and no stats: the Descent is not a night.
         this.done = true; this.doneAt = t;
+        w.lift.phase = 'moving'; w.lift.eta = DESCENT_END_TICKS * DT;
         w.phase = 'won';
-        w.stats.winTime = t;
-        events.push({ type: 'win', tick: w.tick, time: t });
       }
     }
   }

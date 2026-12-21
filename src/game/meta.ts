@@ -5,7 +5,7 @@ import { loadJson, META_KEY, saveJson } from './persistence';
 export const WARNINGS_VERSION = 1;
 
 /** Onboarding hints, each taught once (see src/ui/hud.ts). Additive: never rename an id. */
-export const HINT_IDS = ['brief', 'look', 'move', 'fire', 'hit', 'reload', 'door', 'relay', 'still'] as const;
+export const HINT_IDS = ['brief', 'look', 'move', 'fire', 'hit', 'reload', 'door', 'relay', 'still', 'plan'] as const;
 export type HintId = (typeof HINT_IDS)[number];
 /** the hints the pre-v2 onboarding (the single `onboarded` flag) taught */
 const LEGACY_ONBOARDING: readonly HintId[] = ['look', 'move', 'fire', 'hit'];
@@ -22,6 +22,11 @@ export interface Meta {
   onboarded: boolean;
   /** hints already taught (true = seen). Cleared by "Replay hints". */
   hints: Partial<Record<HintId, true>>;
+  /**
+   * times The Descent (the playable prologue) was completed; absent = never (it then runs on Begin, and cannot be
+   * skipped). Additive and only written once it is > 0, so older records and readers are unaffected.
+   */
+  descents?: number;
 }
 
 export const DEFAULT_META: Readonly<Meta> = Object.freeze({ warningsAck: 0, nightsPlayed: 0, deaths: 0, wins: 0, bestTime: null, onboarded: false, hints: {} });
@@ -44,6 +49,7 @@ export function sanitizeMeta(input: unknown): Meta {
     bestTime: typeof r.bestTime === 'number' && Number.isFinite(r.bestTime) && r.bestTime > 0 ? r.bestTime : null,
     onboarded,
     hints,
+    ...(count(r.descents) > 0 ? { descents: count(r.descents) } : {}),
   };
 }
 
@@ -77,5 +83,22 @@ export const recordHintSeen = (id: HintId): Meta => updateMeta((m) => {
   m.hints[id] = true;
   if (m.hints.look && m.hints.move && m.hints.fire) m.onboarded = true;
 });
+/** The Descent has not been completed yet: Begin runs it (first run), and pause offers no skip. */
+export const descentPending = (): boolean => !loadMeta().descents;
+/** The Descent can be skipped (pause) and replayed (title) once it was completed once. */
+export const descentSkippable = (): boolean => (loadMeta().descents ?? 0) > 0;
+/** what the Descent taught in-world (no need to teach it again on a night) */
+export const DESCENT_TAUGHT: readonly HintId[] = ['look', 'move', 'fire', 'hit', 'reload', 'door', 'relay', 'still'];
+/**
+ * The Descent was completed: count it, mark what it taught, and queue the one line for the night that follows
+ * ("The plan is on the wall..."). Nights played, deaths, wins and best time are untouched.
+ */
+export const recordDescentDone = (): Meta => updateMeta((m) => {
+  m.descents = (m.descents ?? 0) + 1;
+  for (const id of DESCENT_TAUGHT) m.hints[id] = true;
+  delete m.hints.plan;
+  m.onboarded = true;
+});
+
 /** "Replay hints": every hint is taught again (from the next line on) */
 export const resetHints = (): Meta => updateMeta((m) => { m.hints = {}; m.onboarded = false; });

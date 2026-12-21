@@ -7,12 +7,13 @@
  */
 import './shell.css';
 import type { CreateUI, Screen, UI, UINotice } from '../game/contracts';
-import { acknowledgeWarnings, loadMeta, resetHints, warningsAcknowledged } from '../game/meta';
+import { acknowledgeWarnings, descentPending, descentSkippable, loadMeta, resetHints, warningsAcknowledged } from '../game/meta';
 import { storageAvailable } from '../game/persistence';
 import type { Settings } from '../game/settings';
 import * as sim from '../sim';
 import type { SimEvent, World } from '../sim';
 import { objectiveItems } from './coach';
+import { DESCENT_TEXT } from './descent-lines';
 import { forgetControl, rangeField, settingsPanel, toggleField } from './controls';
 import { fmtTime, focusables, focusFirst, h, menuKeys } from './dom';
 import { Hud } from './hud';
@@ -140,13 +141,21 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   // ------------------------------------------------------------ title
   const trace = new TitleTrace();
   const footLeft = h('span'), footRight = h('span', { text: 'Headphones on.' });
+  // The Descent (the playable prologue): Begin runs it until it has been completed once; after that it is replayable here
+  const startDescent = (): void => { if (handlers.onStartDescent) handlers.onStartDescent(); else handlers.onStart(); };
+  const descentBtn = btn('The Descent', startDescent);
   mkView('title', '', h('div', { class: 'title-wrap' },
     h('h1', { class: 'wordmark', text: 'MUZZLE' }),
     trace.canvas,
     h('p', { class: 'sub', text: 'Station Halcyon  ·  Sublevel 3' }),
     (() => {
       const m = menu(
-        btn('Begin', () => { if (!briefedThisLoad) setView('brief'); else handlers.onStart(); }, true),
+        btn('Begin', () => {
+          if (descentPending() && handlers.onStartDescent) { briefedThisLoad = true; startDescent(); }
+          else if (!briefedThisLoad) setView('brief');
+          else handlers.onStart();
+        }, true),
+        descentBtn,
         btn('Settings', () => setView('settings')),
         btn('Warnings & sound check', () => { gateRequired = false; setView('gate'); }));
       m.classList.add('center');
@@ -179,9 +188,22 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   newTab.addEventListener('click', () => { try { window.open(location.href, '_blank', 'noopener'); } catch { /* blocked */ } });
   const notice = h('div', { class: 'notice', role: 'alert', hidden: true }, noticeText, h('div', { class: 'row' }, newTab));
   const resumeBtn = btn('Resume', () => handlers.onResume(), true);
+  const restartBtn = btn('Restart night', () => handlers.onRestart());
+  const skipBtn = btn('Skip The Descent', () => handlers.onSkipDescent?.());
+  const objHead = h('h3', { text: 'Objective' });
   const pauseKeys = controlsList(() => settings.crouchToggle);
   const objList = h('ul', { class: 'objectives', 'aria-label': 'Objective' });
   const fillObjectives = (world: World): void => {
+    const descent = world.mode === 'descent';
+    objHead.textContent = descent ? 'The Descent' : 'Objective';
+    restartBtn.hidden = descent;
+    skipBtn.hidden = !descent || !descentSkippable() || !handlers.onSkipDescent;
+    if (descent) {
+      const d = sim.descentOf(world);
+      const line = d?.line ? DESCENT_TEXT[d.line].replace('\n', ' ') : '';
+      objList.replaceChildren(h('li', { text: 'Get down to the lift.' }), ...(line ? [h('li', { text: line })] : []));
+      return;
+    }
     objList.replaceChildren(...objectiveItems(world).map((it) => {
       const li = h('li', { class: it.done ? 'done' : '', text: it.text });
       if (it.done) li.setAttribute('aria-label', `${it.text}: done`);
@@ -192,9 +214,9 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
     h('div', {},
       h('p', { class: 'kicker', text: 'Paused' }),
       notice,
-      h('h3', { text: 'Objective' }),
+      objHead,
       objList,
-      menu(resumeBtn, btn('Settings', () => setView('pause-settings')), btn('Restart night', () => handlers.onRestart()), btn('Quit to title', () => handlers.onQuit?.()))),
+      menu(resumeBtn, btn('Settings', () => setView('pause-settings')), restartBtn, skipBtn, btn('Quit to title', () => handlers.onQuit?.()))),
     h('div', {}, h('h3', { text: 'Controls' }), pauseKeys.el)));
   const pausePanel = settingsPanel(settings, (s) => change(s), {
     context: 'pause', onTestSound: testSound, onStereoCheck: (b) => stereoCheck(b), storageOk,
@@ -268,6 +290,7 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
       const m = loadMeta();
       footLeft.textContent = !storageOk ? 'This browser is not keeping data for this page.'
         : m.nightsPlayed > 0 ? `${m.nightsPlayed} night${m.nightsPlayed === 1 ? '' : 's'} below  ·  ${m.wins} out` : '';
+      descentBtn.hidden = !m.descents || !handlers.onStartDescent;
       trace.start();
     } else trace.stop();
     hud.el.classList.toggle('on', screen === 'playing');
@@ -362,6 +385,7 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
         setView('fatal');
         return;
       }
+      if (n.kind === 'curtain') { if (n.on) hud.curtainOn(n.text ?? ''); else hud.curtainOff(); return; }
       if (n.kind !== 'lock-failed' || screen !== 'paused') return;
       notice.hidden = false;
       newTab.hidden = n.reason !== 'unsupported';

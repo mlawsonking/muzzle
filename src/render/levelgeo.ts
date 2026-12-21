@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vmath, type DoorFrame, type Level, type PropDef, type Rect, type RoomDef, type World } from '../sim';
 import { injectAdapt, injectRetro, type MatKey, type MatLib } from './materials';
+import { addGrille } from './grilles';
 import * as S from './signs';
 import { doorAt, hashStr, rng, smoothstep } from './util';
 
@@ -243,6 +244,7 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
     fb.add(frameMat, place(boxGeo(w + jw, 0.12, depth, 0), (f.a.x + f.b.x) / 2, f.height + 0.06, (f.a.z + f.b.z) / 2, 0, yaw));
     // threshold plate
     fb.add(frameMat, place(boxGeo(w, 0.012, depth, 1), (f.a.x + f.b.x) / 2, 0.006, (f.a.z + f.b.z) / 2, 0, yaw));
+    if (f.barred) addGrille(f, (k, g) => fb.add(k, g));
     fb.build(lib, dg, disposables);
     if (!f.hasDoor) continue;
     const key = `${heavy ? 'h' : 'n'}${isLift ? 'L' : ''}${w.toFixed(2)}`;
@@ -520,7 +522,8 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   // retro-reflective decals (relay letter boards and glyphs): their own batch and material
   const rdecalsByRoom = new Map<string, S.DecalBatch>();
   const rdecals = (roomId: string): S.DecalBatch => { let d = rdecalsByRoom.get(roomId); if (!d) rdecalsByRoom.set(roomId, (d = new S.DecalBatch())); return d; };
-  buildSigns(level, atlas, decals, rdecals);
+  // the signage is authored for M1's rooms (Sublevel 3); other floors (The Descent's annex) go without it
+  if (def.id === 'm1') buildSigns(level, atlas, decals, rdecals);
   for (const b of buildBoards(level, disposables)) roomGroups.get(b.roomId)!.add(b.mesh);
   const atlasTex = atlas.texture(); disposables.push(atlasTex);
   const decalMat = new THREE.MeshStandardMaterial({ map: atlasTex, transparent: true, depthWrite: false, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });

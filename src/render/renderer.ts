@@ -154,7 +154,9 @@ interface Stage {
   shine: THREE.Sprite;
 }
 
-export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level): Renderer {
+export function createMuzzleRenderer(canvas: HTMLCanvasElement, initialLevel: Level): Renderer {
+  /** the level being drawn: follows world.level (The Descent's annex, then M1), rebuilding the stage on a change */
+  let levelData: Level = initialLevel;
   const gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   gl.setClearColor(0x000000, 1);
   gl.toneMapping = THREE.NoToneMapping;
@@ -434,6 +436,12 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
 
   function render(world: World, alpha: number, frameEvents: readonly SimEvent[]): void {
     const cpu0 = performance.now();
+    if (world.level !== levelData) {
+      // a different floor (The Descent -> Night 1): new geometry, markers, adjacency; same GL context and settings
+      levelData = world.level;
+      buildAdjacency();
+      if (stage) { disposeStage(stage); stage = null; }
+    }
     const st = ensureStage();
     const now = performance.now();
     const wallDt = lastNow < 0 ? 0 : Math.min(0.1, (now - lastNow) / 1000);
@@ -821,12 +829,16 @@ export function createMuzzleRenderer(canvas: HTMLCanvasElement, levelData: Level
 
   /** BFS over doorways from the camera's room; closed doors stop it (their leaves still draw). */
   const adjacency = new Map<string, { to: string; index: number; at: { x: number; z: number } }[]>();
-  levelData.def.doorways.forEach((d, index) => {
-    for (const [a, b] of [[d.a, d.b], [d.b, d.a]] as const) {
-      let l = adjacency.get(a); if (!l) adjacency.set(a, (l = []));
-      l.push({ to: b, index, at: d.at });
-    }
-  });
+  function buildAdjacency(): void {
+    adjacency.clear();
+    levelData.def.doorways.forEach((d, index) => {
+      for (const [a, b] of [[d.a, d.b], [d.b, d.a]] as const) {
+        let l = adjacency.get(a); if (!l) adjacency.set(a, (l = []));
+        l.push({ to: b, index, at: d.at });
+      }
+    });
+  }
+  buildAdjacency();
   function visibleRooms(world: World, start: string | null, cx: number, cz: number, maxDist: number, maxDepth: number): Set<string> {
     const out = new Set<string>();
     if (!start) {

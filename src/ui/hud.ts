@@ -5,8 +5,9 @@
  * Everything is small, dim and slow-fading so it never works as a light source.
  */
 import { HINT_IDS, loadMeta, recordHintSeen, type HintId } from '../game/meta';
-import type { SimEvent, World } from '../sim';
+import { descentOf, type SimEvent, type World } from '../sim';
 import { Coach, objectiveLine } from './coach';
+import { DESCENT_TEXT } from './descent-lines';
 import { h } from './dom';
 
 const ARC_R = 7;
@@ -30,6 +31,9 @@ export class Hud {
   private arcWrap: SVGSVGElement;
   private objective: HTMLElement;
   private teach: HTMLElement;
+  /** full-screen black for The Descent's fades (a failed beat, the lift going down), with at most one line */
+  private curtain: HTMLElement;
+  private curtainText: HTMLElement;
   private lastPrompt = '';
   private lastArc = -1;
   private objLines: Line[] = [];
@@ -60,7 +64,9 @@ export class Hud {
     this.prompt = h('div', { class: 'prompt' }, this.arcWrap, this.promptText);
     this.objective = h('div', { class: 'objective', role: 'status', 'aria-live': 'polite' });
     this.teach = h('div', { class: 'teach', role: 'status', 'aria-live': 'polite' });
-    this.el = h('div', { class: 'hud' }, this.objective, this.prompt, this.teach);
+    this.curtainText = h('p');
+    this.curtain = h('div', { class: 'curtain', 'aria-live': 'assertive' }, this.curtainText);
+    this.el = h('div', { class: 'hud' }, this.objective, this.prompt, this.teach, this.curtain);
     this.coach = new Coach(seenHints(), (id) => { recordHintSeen(id); });
   }
 
@@ -71,11 +77,21 @@ export class Hud {
     this.introShown = false;
     this.countdownLoudUntil = -1;
     this.coach.resetSeen(seenHints());
+    this.coach.planMode = (loadMeta().descents ?? 0) > 0;
     this.coach.begin(world);
     this.setText(this.objective, '', 'objShown');
     this.setText(this.teach, '', 'teachShown');
     this.setPrompt('', -1);
   }
+
+  /** fade to black (The Descent), with one line over the black or none */
+  curtainOn(text = ''): void {
+    this.curtainText.textContent = text;
+    this.curtain.classList.add('on');
+  }
+  /** lift the black (a checkpoint restored, or Night 1 begins) */
+  curtainOff(): void { this.curtain.classList.remove('on'); }
+  get curtainShown(): boolean { return this.curtain.classList.contains('on'); }
 
   /** "Replay hints" from the pause settings: teach again from the next line on */
   replayHints(): void { this.coach.resetSeen([]); }
@@ -96,6 +112,14 @@ export class Hud {
 
   update(world: World, events: readonly SimEvent[]): void {
     if (world !== this.worldRef) this.begin(world);
+    const dir = descentOf(world);
+    if (dir) {
+      // The Descent: the director's line is the only text (no objective line, no coach: it teaches in-world)
+      this.setText(this.objective, '', 'objShown');
+      this.setText(this.teach, dir.line ? DESCENT_TEXT[dir.line] : '', 'teachShown');
+      this.updatePrompt(world);
+      return;
+    }
     const now = world.time;
     const total = world.relays.length;
 
@@ -150,7 +174,10 @@ export class Hud {
 
     // ---- onboarding
     this.setText(this.teach, this.coach.update(world, events), 'teachShown');
+    this.updatePrompt(world);
+  }
 
+  private updatePrompt(world: World): void {
     // ---- interact prompt
     const p = world.player;
     const it = p.interact;

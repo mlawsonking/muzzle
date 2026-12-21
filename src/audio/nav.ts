@@ -44,6 +44,8 @@ export function nearestContact(level: Level, doors: readonly DoorState[], x: num
   }
   const dm = doorMap(doors);
   for (const f of level.doorFrames) {
+    // bars are a wall to the touch (a barred opening has no door)
+    if (f.barred) { const [px, pz] = segPoint(f.a.x, f.a.z, f.b.x, f.b.z, x, z); consider(px, pz, 'wall'); continue; }
     if (!f.hasDoor) continue;
     const st = dm.get(f.index);
     if (st && st.openAmount > 0.5) continue;

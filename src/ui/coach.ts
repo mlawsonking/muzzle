@@ -50,15 +50,21 @@ export const HEARD_NEAR_M = 14;
 
 export const HINTS: readonly HintDef[] = [
   {
+    // the first night after The Descent (planMode): the one thing it did not teach, where the floor plan is
+    key: 'plan', flag: 'plan', min: 6.5, max: 8, prio: 46,
+    text: () => 'The plan is on the wall. Fire to read it.\nThree relays, then the lift.',
+    want: (w, _f, c) => c.planMode && w.time > 0.8 && !c.isSeen('plan'),
+  },
+  {
     key: 'brief1', flag: 'brief', min: 5.5, max: 5.5, prio: 45,
     text: () => 'The station’s power is cut at three relay panels. Their red lights still burn.',
-    want: (w, _f, c) => w.time > 0.8 && !c.isSeen('brief'),
+    want: (w, _f, c) => w.time > 0.8 && !c.isSeen('brief') && !c.planMode,
   },
   {
     key: 'brief2', flag: 'brief', min: 5.5, max: 5.5, prio: 44,
     // the owner walked past the relay rooms: say what their doors look like (the plan is in the pre-descent brief)
     text: () => 'Throw all three to power the lift. Relay doors: two amber lights, a yellow letter.',
-    want: (_w, _f, c) => c.wasShown('brief1') && !c.isSeen('brief'),
+    want: (_w, _f, c) => (c.wasShown('brief1') || (c.planMode && c.wasShown('plan'))) && !c.isSeen('brief'),
   },
   {
     key: 'look', flag: 'look', min: 2.5, max: 7, prio: 30,
@@ -129,6 +135,8 @@ export class Coach {
   private lastYaw = 0;
   private lastPitch = 0;
   private world: World | null = null;
+  /** the night right after The Descent: open with the floor-plan line instead of the first brief line */
+  planMode = false;
 
   /** @param seen hints already taught (from meta); @param onSeen persist a newly taught hint */
   constructor(seen: Iterable<HintId>, private readonly onSeen: (id: HintId) => void = () => {}) {
@@ -187,6 +195,8 @@ export class Coach {
     if (!h) return;
     if (counted) {
       this.shown.add(h.key);
+      // after The Descent the plan line stands in for the first brief line
+      if (h.key === 'plan') this.shown.add('brief1');
       // multi-line hints (the brief) are taught once their last line has been read
       const last = !HINTS.some((x) => x.flag === h.flag && x.key !== h.key && !this.shown.has(x.key));
       if (last && !this.seen.has(h.flag)) { this.seen.add(h.flag); this.onSeen(h.flag); }

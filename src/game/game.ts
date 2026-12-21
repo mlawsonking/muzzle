@@ -8,12 +8,13 @@
  */
 import { createAudio } from '../audio';
 import { createRenderer } from '../render';
-import { createWorld, DT, getLevel, makeInput, serializeMemory, step, type Input, type JsonValue, type SimEvent, type World } from '../sim';
+import { createDescentWorld, createWorld, DESCENT_END_TICKS, DESCENT_FAIL_TICKS, descentOf, DT, getLevel, makeInput, serializeMemory, step, type Input, type JsonValue, type SimEvent, type World } from '../sim';
+import { DESCENT_FAIL_TEXT } from '../ui/descent-lines';
 import { createUI } from '../ui';
 import { createDebugOverlay, type DebugOverlay } from '../ui/debug-overlay';
 import type { AudioEngine, Renderer, Screen, UI } from './contracts';
 import { InputController, type LockResult } from './input';
-import { recordDeath, recordNightStarted, recordWin } from './meta';
+import { descentSkippable, recordDeath, recordDescentDone, recordNightStarted, recordWin } from './meta';
 import { loadJson, MEMORY_KEY, removeKey, saveJson } from './persistence';
 import { loadSettings, saveSettings, type Settings } from './settings';
 
@@ -26,6 +27,11 @@ export interface GameOptions {
   debug: boolean;
   /** ?debug=1 only: builds a per-night input driver (a bot) that replaces the keyboard/mouse. See main.ts. */
   botDriver?: () => (world: World, lastEvents: SimEvent[]) => Input;
+  /** ?debug=1 only: builds the input driver for The Descent (the DescentBot); told when a beat restarts */
+  descentDriver?: () => { act(world: World, lastEvents: SimEvent[]): Input; restarted(beat: number): void };
+  /** ?debug=1&mode=descent: autostart begins The Descent (at `beat`) instead of a night */
+  startMode?: 'night' | 'descent';
+  beat?: number;
 }
 
 /** A start-up failure with a player-facing explanation. main.ts shows it instead of a black page. */
@@ -58,6 +64,15 @@ export class Game {
   stepPaused = false;
   /** sequential count of nights begun in this page load (debug / tests) */
   nightsThisSession = 0;
+  /** 'descent' while The Descent (the prologue) is being played, else 'night' */
+  mode: 'night' | 'descent' = 'night';
+  /** The Descent: the beat its world (re)starts at */
+  private descentBeat = 1;
+  /** The Descent: ticks since a fail (fade + line, then the checkpoint) or since the lift doors closed (then Night 1) */
+  private descentWait = -1;
+  /** completed Descents in this page load (debug / tests) */
+  descentsThisSession = 0;
+  private descentDriver: { act(world: World, lastEvents: SimEvent[]): Input; restarted(beat: number): void } | null = null;
   private acc = 0;
   private last = -1;
   private frameEvents: SimEvent[] = [];
@@ -102,6 +117,8 @@ export class Game {
       onForgetMemory: () => this.forgetMemory(),
       onToggleFullscreen: () => this.toggleFullscreen(),
       onTestSound: (kind) => this.testSound(kind),
+      onStartDescent: () => this.startDescent(),
+      onSkipDescent: () => this.skipDescent(),
     });
     if (opts.debug) this.overlay = createDebugOverlay(this);
     this.applySettings(this.settings);
@@ -130,7 +147,7 @@ export class Game {
     this.watchPixelRatio();
     this.resize();
     this.ui.show('title');
-    if (opts.autostart) this.start();
+    if (opts.autostart) { if (opts.startMode === 'descent') this.startDescent(opts.beat ?? 1); else this.start(); }
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -138,13 +155,20 @@ export class Game {
   get noLock(): boolean { return this.opts.autostart; }
 
   private newWorld(): void {
-    const memory = loadJson<JsonValue>(MEMORY_KEY) ?? this.memoryFallback;
-    this.world = createWorld({ seed: this.seed, memory });
+    if (this.mode === 'descent') {
+      // The Descent never loads or touches the hunter's memory (its hunter is a scripted TutorialBrain)
+      this.world = createDescentWorld(this.seed, this.descentBeat);
+      this.descentWait = -1;
+      if (this.opts.debug && this.opts.descentDriver && !this.descentDriver) this.descentDriver = this.opts.descentDriver();
+    } else {
+      const memory = loadJson<JsonValue>(MEMORY_KEY) ?? this.memoryFallback;
+      this.world = createWorld({ seed: this.seed, memory });
+    }
     this.acc = 0;
     this.frameEvents = [];
     this.input.reset();
     this.lastTickEvents = [];
-    this.driver = this.opts.debug && this.opts.botDriver ? this.opts.botDriver() : null;
+    this.driver = this.opts.debug && this.opts.botDriver && this.mode === 'night' ? this.opts.botDriver() : null;
   }
 
   applySettings(s: Settings): void {
@@ -160,7 +184,62 @@ export class Game {
   /** Title -> a new night. */
   start(): void {
     if (this.screen !== 'title') return;
+    if (this.mode !== 'night') { this.mode = 'night'; this.newWorld(); }
     this.beginNight();
+  }
+
+  /** Title -> The Descent (the prologue), from `beat` (1 = the start; others: debug). Not a night: no stats, no memory. */
+  startDescent(beat = 1): void {
+    if (this.screen !== 'title') return;
+    this.mode = 'descent';
+    this.descentBeat = beat;
+    this.descentDriver = null;
+    this.newWorld();
+    this.ui.notify?.({ kind: 'curtain', on: false });
+    void this.audio.resume().catch(() => {});
+    if (this.settings.fullscreenOnStart && !document.fullscreenElement && !this.noLock) this.requestFullscreen();
+    void this.acquire();
+  }
+
+  /** Pause -> skip the rest of The Descent (only once it was completed once): straight to the night. */
+  skipDescent(): void {
+    if (this.mode !== 'descent' || !descentSkippable()) return;
+    this.toNight(false);
+    this.resume();
+  }
+
+  /** The Descent is over (the lift went down) or skipped: the first night begins in the M1 Lift Lobby, without the title. */
+  private toNight(completed: boolean): void {
+    if (completed) { recordDescentDone(); this.descentsThisSession++; }
+    this.mode = 'night';
+    this.descentDriver = null;
+    this.newWorld();
+    recordNightStarted();
+    this.nightsThisSession++;
+    this.ui.notify?.({ kind: 'curtain', on: false });
+  }
+
+  /** The Descent's flow after each tick: a failed beat fades out and restarts at its checkpoint; the end goes to Night 1. */
+  private descentTick(): void {
+    const dir = descentOf(this.world);
+    if (!dir) return;
+    if (dir.done) {
+      if (this.descentWait < 0) { this.descentWait = 0; this.ui.notify?.({ kind: 'curtain', on: true, text: '' }); }
+      if (++this.descentWait >= DESCENT_END_TICKS) this.toNight(true);
+      return;
+    }
+    if (dir.fail || this.world.phase === 'dead') {
+      if (this.descentWait < 0) {
+        this.descentWait = 0;
+        this.ui.notify?.({ kind: 'curtain', on: true, text: DESCENT_FAIL_TEXT[dir.fail?.line ?? 'f_heard'] });
+      }
+      if (++this.descentWait >= DESCENT_FAIL_TICKS) {
+        this.descentBeat = dir.beat;
+        this.newWorld();
+        this.descentDriver?.restarted(dir.beat);
+        this.ui.notify?.({ kind: 'curtain', on: false });
+      }
+    }
   }
   pause(): void {
     if (this.screen !== 'playing') return;
@@ -179,6 +258,7 @@ export class Game {
   /** Restart the night (pause menu) or try again (death/win). The hunter keeps what it learned. */
   restart(): void {
     if (this.screen === 'title') return;
+    if (this.mode === 'descent') return; // the Descent restarts its own beats
     if (this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
     this.input.exitLock();
     this.newWorld();
@@ -186,7 +266,10 @@ export class Game {
   }
   /** Back to the title (pause menu, death, win). */
   quit(): void {
-    if (this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
+    if (this.mode === 'night' && this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
+    this.mode = 'night';
+    this.descentDriver = null;
+    this.ui.notify?.({ kind: 'curtain', on: false });
     this.cancelLock();
     this.input.exitLock();
     this.input.capturing = false;
@@ -249,6 +332,7 @@ export class Game {
     this.ui.show(s, this.world);
   }
   private persistMemory(): void {
+    if (this.world.mode === 'descent') return; // the Descent's scripted hunter learns nothing and must not overwrite it
     const m = serializeMemory(this.world);
     this.memoryFallback = m;
     saveJson(MEMORY_KEY, m);
@@ -304,6 +388,13 @@ export class Game {
 
   private tick(first: boolean): SimEvent[] {
     const sampled = this.input.sample(first);
+    if (this.mode === 'descent') {
+      const drive = this.descentDriver && this.world.phase === 'playing' && !descentOf(this.world)?.fail;
+      const ev = step(this.world, drive ? makeInput(this.descentDriver!.act(this.world, this.lastTickEvents)) : sampled);
+      this.lastTickEvents = ev;
+      this.descentTick();
+      return ev;
+    }
     const ev = step(this.world, this.driver ? makeInput(this.driver(this.world, this.lastTickEvents)) : sampled);
     this.lastTickEvents = ev;
     if (this.world.phase !== 'playing' && (this.screen === 'playing' || this.screen === 'paused')) {

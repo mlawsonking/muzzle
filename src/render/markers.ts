@@ -45,6 +45,7 @@ export function markerDefs(level: Level): MarkerDef[] {
   const out: MarkerDef[] = [];
   for (const f of level.doorFrames) {
     const d = def.doorways[f.index]!;
+    if (d.barred) continue; // bars are not a way out
     const mx = (f.a.x + f.b.x) / 2, mz = (f.a.z + f.b.z) / 2;
     const color: MarkerColor = d.id === def.lift.doorwayId ? 'white' : relayRooms.has(d.a) || relayRooms.has(d.b) ? 'amber' : 'green';
     const relayRoom = color === 'amber' ? (relayRooms.has(d.a) ? d.a : d.b) : null;
