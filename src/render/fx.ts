@@ -49,11 +49,14 @@ const SMOKE_VS = /* glsl */ `
 ${LIGHT_GLSL}
 attribute vec4 aPosSize;   // xyz, size
 attribute vec4 aParams;    // age, life, seed, kind (0 smoke, 1 dust, 2 breath, 3 dark)
-varying vec2 vUv; varying vec3 vLight; varying float vAlpha; varying vec2 vAtlas; varying vec3 vEmit;
+uniform float uAxisK;      // 1 / how many puffs stack on the line of sight (CPU, per frame): caps the centre's total
+varying vec2 vUv; varying vec3 vLight; varying float vAlpha; varying vec2 vAtlas; varying vec3 vEmit; varying vec3 vClip;
 void main() {
   float age = aParams.x, life = aParams.y, seed = aParams.z, kind = aParams.w;
   float t = clamp(age / life, 0.0, 1.0);
-  float size = aPosSize.w * (0.6 + 3.2 * sqrt(t));
+  // gun smoke bursts open in its first ~0.2 s (a puff, not a pillar), and thins as it opens
+  float burst = kind < 0.5 ? 1.0 - exp(-age / 0.09) : 0.0;
+  float size = aPosSize.w * (0.6 + 3.2 * sqrt(t) + 1.1 * burst);
   vec3 center = aPosSize.xyz;
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -69,16 +72,24 @@ void main() {
   vLight = min(light * alb * 0.08, vec3(1.2)); // thin: a lit veil, never an opaque white blob
   float fadeIn = smoothstep(0.03, 0.14, age); // not formed yet during its own flash
   float dens = kind < 0.5 ? 0.16 : kind < 1.5 ? 0.6 : kind < 2.5 ? 0.35 : 0.6;
-  vAlpha = min(0.16, dens * fadeIn * (1.0 - t) * (1.0 - 0.6 * t));
+  vAlpha = min(0.16, dens * fadeIn * (1.0 - t) * (1.0 - 0.6 * t)) * (1.0 - 0.45 * burst * exp(-age / 0.6));
   // incandescent gas only in the first few frames of gun smoke
   vEmit = kind < 0.5 ? vec3(1.0, 0.55, 0.25) * 1.2 * exp(-age / 0.03) : vec3(0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  // clip x (aspect-corrected), y and w: the fragment's exact place on screen for the centre veil below
+  vClip = vec3(gl_Position.x * projectionMatrix[1][1] / projectionMatrix[0][0], gl_Position.y, gl_Position.w);
 }`;
 const SMOKE_FS = /* glsl */ `
 uniform sampler2D uMap;
-varying vec2 vUv; varying vec3 vLight; varying float vAlpha; varying vec2 vAtlas; varying vec3 vEmit;
+uniform float uAxisK;
+varying vec2 vUv; varying vec3 vLight; varying float vAlpha; varying vec2 vAtlas; varying vec3 vEmit; varying vec3 vClip;
 void main() {
   float a = texture2D(uMap, vAtlas + vUv * 0.5).a * vAlpha;
+  // smoke veils, never hides: toward the frame centre (the line of sight, where the next 10-15 m is) each puff is
+  // thinner, and the puffs stacked along that line share a fixed budget, so the centre's total cover stays under ~0.15
+  float r = length(vClip.xy / max(vClip.z, 1e-3));
+  float onAxis = 1.0 - smoothstep(0.12, 0.5, r);
+  a *= mix(1.0, 0.5 * uAxisK, onAxis);
   if (a < 0.002) discard;
   gl_FragColor = vec4((vLight + vEmit) * a, a);
 }`;
@@ -91,7 +102,27 @@ const SPARK_FS = /* glsl */ `
 varying vec3 vColor;
 void main() { gl_FragColor = vec4(vColor, 1.0); }`;
 
-interface Smoke { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; age: number; life: number; seed: number; kind: number }
+/**
+ * Share of the centre's smoke budget each puff gets: 1 / (how many puffs cover the frame centre), weighted by how
+ * dense each one still is. One puff on the line of sight keeps its own (halved) density; ten share it.
+ */
+export function smokeAxisK(sm: readonly Smoke[], camera: THREE.Camera): number {
+  const e = camera.matrixWorldInverse.elements;
+  let n = 0;
+  for (const s of sm) {
+    if (s.kind === 2) continue; // breath: tiny and brief
+    const z = -(e[2]! * s.x + e[6]! * s.y + e[10]! * s.z + e[14]!);
+    if (z < 0.05) continue;
+    const x = e[0]! * s.x + e[4]! * s.y + e[8]! * s.z + e[12]!, y = e[1]! * s.x + e[5]! * s.y + e[9]! * s.z + e[13]!;
+    const t = Math.min(1, s.age / s.life);
+    const size = s.size * (0.6 + 3.2 * Math.sqrt(t) + (s.kind === 0 ? 1.1 * (1 - Math.exp(-s.age / 0.09)) : 0));
+    // covers the centre (tangent of the off-axis angle within its own angular radius plus the core's 0.2)
+    if (Math.hypot(x, y) / z < size / z + 0.2) n += (1 - t);
+  }
+  return Math.min(1, 1.6 / Math.max(1, n));
+}
+
+export interface Smoke { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; age: number; life: number; seed: number; kind: number }
 interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; heat: number; cold?: boolean }
 interface Chip { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; rz: number; s: number; rest: boolean; alive: boolean; sink: boolean }
 interface Hole { age: number; hot: number; pos: THREE.Vector3 }
@@ -209,7 +240,7 @@ export class Fx {
     this.smokeGeo.instanceCount = 0;
     const smokeTex = smokeAtlas(quality === 'low' ? 256 : 512);
     const smat = new THREE.ShaderMaterial({
-      uniforms: { ...lightUniforms, uMap: { value: smokeTex } },
+      uniforms: { ...lightUniforms, uMap: { value: smokeTex }, uAxisK: { value: 1 } },
       vertexShader: SMOKE_VS, fragmentShader: SMOKE_FS,
       transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -302,8 +333,9 @@ export class Fx {
   muzzleSmoke(p: THREE.Vector3, dir: THREE.Vector3, reduced: boolean): void {
     const n = reduced ? 4 : 6;
     for (let i = 0; i < n; i++) {
-      const sp = 0.8 + this.rand() * 2.6;
-      const v = new THREE.Vector3(dir.x * sp + (this.rand() - 0.5) * 0.9, dir.y * sp + 0.25 + this.rand() * 0.45, dir.z * sp + (this.rand() - 0.5) * 0.9);
+      // thrown forward less far (it used to reach ~1.4 m straight down the line of sight) and spread wider
+      const sp = 0.6 + this.rand() * 1.7;
+      const v = new THREE.Vector3(dir.x * sp + (this.rand() - 0.5) * 1.5, dir.y * sp + 0.3 + this.rand() * 0.5, dir.z * sp + (this.rand() - 0.5) * 1.5);
       this.addSmoke(p.clone().addScaledVector(dir, 0.06 + i * 0.05).add(new THREE.Vector3(0, 0.03, 0)), v, 0.12 + this.rand() * 0.14, 4 + this.rand() * 3.5, 0);
     }
   }
@@ -413,6 +445,7 @@ export class Fx {
     }
     this.smokeGeo.instanceCount = sm.length;
     this.smokePos.needsUpdate = true; this.smokePar.needsUpdate = true;
+    (this.smokeMesh.material as THREE.ShaderMaterial).uniforms.uAxisK!.value = smokeAxisK(sm, camera);
 
     // ---- sparks
     let hot = 0;
