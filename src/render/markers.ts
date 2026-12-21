@@ -8,7 +8,8 @@
  * About a fifth are dead (never the lift's, never a relay room's) and four flicker slowly (a soft dip every
  * 2.6-4.4 s: well under 1 Hz, no hard edges, so no strobing). One instanced draw call for all of them; a minimum
  * on-screen size keeps a marker readable as a point at 25 m.
- * Relay-room doorways are the ones a player is looking for: their pip is a DOUBLE bar, larger, and breathes
+ * Relay-room doorways are the ones a player is looking for: their pip is a DOUBLE bar (two bars with a bar-wide
+ * dark gap, >= 30 px overall so it reads as two at 20-25 m), larger, and breathes
  * slowly (RELAY_PULSE_PERIOD 2.4 s, a sine between 55 % and 100 %: 0.42 Hz, no edges). Once that room's relay is
  * thrown it turns a steady pale green-white ("done") and stops breathing.
  */
@@ -94,17 +95,25 @@ void main() {
   float face = smoothstep(-0.03, 0.1, dot(toCam / max(length(toCam), 1e-4), aNormal));
   if (aLevel * face <= 0.002 || d < 0.1) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec3(0.0); return; }
   float px = d * uPxPerTan;                                  // metres per pixel at this distance
-  // a 10 x 2.4 cm bar, never under ~4 x 2 px; relay rooms: two bars side by side (44 x 5.6 cm overall),
-  // never under ~20 x 5 px, so the pair still reads as a pair at 15-25 m
-  vec2 core = aDouble > 0.5 ? max(vec2(0.22, 0.028), vec2(10.0, 2.6) * px) : max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);
-  float area = aDouble > 0.5 ? (0.22 * 0.028) / (core.x * core.y) : (0.05 * 0.012) / (core.x * core.y);
-  float halo = max(aDouble > 0.5 ? 0.16 : 0.09, 5.0 * px);
+  // a 10 x 2.4 cm bar, never under ~4 x 2 px; relay rooms: two bars side by side with a dark gap as wide as a bar
+  // (60 x 6 cm overall), never under ~30 x 6 px, so the pair still reads as TWO at 20-25 m (the old 20 px pair
+  // with a 3 px soft gap merged into one bar beyond 15 m)
+  vec2 core = aDouble > 0.5 ? max(vec2(0.3, 0.03), vec2(15.0, 3.0) * px) : max(vec2(0.05, 0.012), vec2(2.0, 1.1) * px);
+  float area = aDouble > 0.5 ? (0.3 * 0.03) / (core.x * core.y) : (0.05 * 0.012) / (core.x * core.y);
+  // the pair's halo hugs each bar (FS) and stays small, or it would fill the gap
+  float halo = aDouble > 0.5 ? max(0.06, 2.0 * px) : max(0.09, 5.0 * px);
   vDouble = aDouble;
   vec2 ext = core + halo;
   // every corner at the centre's depth, nudged toward the eye: the halo is never cut by its own wall,
   // while walls and doors in front still hide the whole marker
   vec3 cn = cv.xyz * ((d - 0.05) / d);
-  gl_Position = projectionMatrix * vec4(cn.xy + position.xy * ext, cn.z, 1.0);
+  // seen at a grazing angle down a corridor, a billboard inflated to its minimum on-screen size reaches back INTO
+  // its own wall and half of it is hidden (that is what turned the relay pair into one bar beyond ~15 m): slide it
+  // sideways on screen, off the wall, by up to its half-width the more grazing the view is
+  vec3 nvw = mat3(viewMatrix) * vec3(aNormal.x, 0.0, aNormal.y);
+  float graze = 1.0 - smoothstep(0.15, 0.5, dot(toCam / max(length(toCam), 1e-4), aNormal));
+  vec2 shift = vec2((nvw.x >= 0.0 ? 1.0 : -1.0) * ext.x * graze, 0.0);
+  gl_Position = projectionMatrix * vec4(cn.xy + shift + position.xy * ext, cn.z, 1.0);
   vLocal = position.xy * ext; vCore = core; vHalo = halo;
   vCol = aColor * aLevel * face * clamp(pow(area, 0.45), 0.3, 1.0);
 }`;
@@ -114,9 +123,16 @@ uniform float uHalo;
 void main() {
   vec2 q = abs(vLocal) / vCore;
   float core = 1.0 - smoothstep(0.55, 1.0, max(q.x, q.y));
-  // the double bar: a dark gap through the middle third
-  if (vDouble > 0.5) core *= smoothstep(0.16, 0.3, q.x);
-  float r = length(max(abs(vLocal) - vCore, 0.0)) / vHalo;
+  vec2 dq = abs(vLocal) - vCore;
+  if (vDouble > 0.5) {
+    // the double bar: two bars, each 34 % of the width, centred at +-0.66; the middle 32 % is dark
+    vec2 bl = vec2(abs(abs(vLocal.x) - 0.66 * vCore.x), abs(vLocal.y));
+    vec2 bh = vec2(0.34 * vCore.x, vCore.y);
+    vec2 qb = bl / bh;
+    core = 1.0 - smoothstep(0.7, 1.0, max(qb.x, qb.y));
+    dq = bl - bh;
+  }
+  float r = length(max(dq, 0.0)) / vHalo;
   float halo = exp(-r * r * 5.0) * (1.0 - smoothstep(0.8, 1.0, r));
   gl_FragColor = vec4(vCol * (core + halo * uHalo), 1.0);
 }`;

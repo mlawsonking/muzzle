@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { vmath, type DoorFrame, type Level, type PropDef, type Rect, type RoomDef, type World } from '../sim';
 import { injectAdapt, injectRetro, type MatKey, type MatLib } from './materials';
 import * as S from './signs';
+import { buildRouteSigns, type RouteSignReport } from './routesigns';
 import { doorAt, hashStr, rng, smoothstep } from './util';
 
 /** self-lit beads and halos are also on this layer: the dark-frame floor reflection renders only them */
@@ -520,7 +521,11 @@ export function buildLevel(level: Level, lib: MatLib, quality: 'low' | 'medium' 
   // retro-reflective decals (relay letter boards and glyphs): their own batch and material
   const rdecalsByRoom = new Map<string, S.DecalBatch>();
   const rdecals = (roomId: string): S.DecalBatch => { let d = rdecalsByRoom.get(roomId); if (!d) rdecalsByRoom.set(roomId, (d = new S.DecalBatch())); return d; };
-  buildSigns(level, atlas, decals, rdecals);
+  const addBox = (roomId: string, mat: 'metalDark' | 'steel', sx: number, sy: number, sz: number, x: number, y: number, z: number, ry: number): void => {
+    B(roomId).add(mat, place(boxGeo(sx, sy, sz, 1), x, y, z, 0, ry));
+  };
+  // what the route signage rule placed (and anything it could not place), for the shots script and debugging
+  root.userData.routeSigns = buildSigns(level, atlas, decals, rdecals, addBox);
   for (const b of buildBoards(level, disposables)) roomGroups.get(b.roomId)!.add(b.mesh);
   const atlasTex = atlas.texture(); disposables.push(atlasTex);
   const decalMat = new THREE.MeshStandardMaterial({ map: atlasTex, transparent: true, depthWrite: false, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
@@ -995,7 +1000,8 @@ function buildWedges(level: Level, room: RoomDef, lib: MatLib, detail: number): 
 }
 
 // ================================================================================================
-function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, rdecals: (roomId: string) => S.DecalBatch = decals): void {
+function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, rdecals: (roomId: string) => S.DecalBatch,
+  addBox: Parameters<typeof buildRouteSigns>[6]): RouteSignReport {
   const def = level.def;
   const room = (id: string): RoomDef => def.rooms[level.roomIndex[id]!]!;
   const NAMES: Record<string, string> = { flooded_hall: 'PUMP HALL', lower_corridor: 'DRAINAGE WALK', stairwell: 'STAIRWELL B' };
@@ -1036,7 +1042,9 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
     }
   }
 
-  wayfinding(level, atlas, decals, wallAt, claim, rdecals);
+  // relay letter boards and glyphs first (they keep their places), then the route signage by rule (routesigns.ts)
+  wayfinding(level, atlas, wallAt, claim, rdecals);
+  const report = buildRouteSigns(level, atlas, decals, rdecals, wallAt, claim, addBox);
 
   // big spray stencils on the longest wall of large rooms
   const big: [string, string, string][] = [
@@ -1055,19 +1063,9 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
     decals(id).wall((best.a.x + best.b.x) / 2, y, (best.a.z + best.b.z) / 2, best.normal.x, best.normal.z, ww, hh, reg);
   }
 
-  // the Spine: centre line, direction stencils
-  const sp = room('spine');
-  const line = atlas.add('floorline', 256, 24, (g, w, h) => S.paintFloorLine(g, w, h, 5));
-  for (let x = sp.rect.x0 + 0.5; x < sp.rect.x1 - 2; x += 3) decals('spine').floor(x + 1.4, 27.5, 0, 1, 2.8, 0.1, line);
-  const lift = atlas.add('arrow:lift', 512, 108, (g, w, h) => S.paintArrow(g, w, h, '#c99a1d', 'LIFT', true, 77));
-  const hall = atlas.add('arrow:hall', 512, 108, (g, w, h) => S.paintArrow(g, w, h, '#c99a1d', 'MACHINE HALL', false, 78));
-  const pump = atlas.add('arrow:pump', 512, 108, (g, w, h) => S.paintArrow(g, w, h, '#c99a1d', 'PUMP HALL', false, 79));
-  decals('spine').wall(20, 2.2, 26, 0, 1, 1.6, 0.33, lift);
-  decals('spine').wall(41.5, 2.2, 26, 0, 1, 2.0, 0.4, hall);
-  decals('spine').wall(44.5, 2.2, 29, 0, -1, 1.8, 0.37, pump);
-  decals('spine').wall(27, 2.2, 29, 0, -1, 1.6, 0.33, lift);
+  // (the Spine's old centre line and its four edge-on arrow stencils are replaced by the route signage)
   const s3 = atlas.add('floor:s3', 256, 128, (g, w, h) => S.paintStencil(g, w, h, 'S3', '#c99a1d', 9));
-  decals('lobby').floor(7.5, 27.5, -1, 0, 2.2, 1.1, s3);
+  decals('lobby').floor(8.6, 30.6, -1, 0, 2.2, 1.1, s3); // clear of the route lines
 
   // warnings
   const deep = atlas.add('warn:deep', 384, 288, (g, w, h) => S.paintWarning(g, w, h, ['DANGER', 'DEEP WATER', 'NO LONE WORKING'], 3));
@@ -1118,6 +1116,7 @@ function buildSigns(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) 
       decals('flooded_hall').wall(w.a.x + (w.b.x - w.a.x) * t, 0.35, w.a.z + (w.b.z - w.a.z) * t, w.normal.x, w.normal.z, 2.02, 0.7, tide);
     }
   }
+  return report;
 }
 
 // ================================================================================================
@@ -1127,72 +1126,15 @@ const BOARD_W = 1.8, BOARD_H = 1.3;
 const BOARD_SPOTS = [
   { roomId: 'lobby', x: 11, z: 24.6, nx: -1, nz: 0, y: 1.72 },
   { roomId: 'spine', x: 31.0, z: 26, nx: 0, nz: 1, y: 1.6 },
+  // the far (east) end of the North Corridor, which the routes between relay A and relays B/C walk
+  { roomId: 'north_corridor', x: 41.3, z: 12, nx: 0, nz: -1, y: 1.6 },
 ];
 const relayLetter = (label: string): string => (/Relay\s+([A-Z])/i.exec(label)?.[1] ?? '?').toUpperCase();
 
-/** Next doorway (index) from `from` toward room `to`, by BFS over the doorway graph. */
-function routeTable(level: Level): (from: string, to: string) => number | null {
+/** Relay glyphs over relay-room doors and the big letter boards beside them (direction signs: routesigns.ts). */
+function wayfinding(level: Level, atlas: S.DecalAtlas, wallAt: (roomId: string, x: number, z: number, nx: number, nz: number, margin: number) => boolean,
+  claim: (roomId: string, x: number, z: number, nx: number, nz: number, w: number, y0: number, y1: number, test?: boolean) => boolean, rdecals: (roomId: string) => S.DecalBatch): void {
   const def = level.def;
-  const adj = new Map<string, { to: string; d: number }[]>();
-  def.doorways.forEach((d, i) => {
-    for (const [a, b] of [[d.a, d.b], [d.b, d.a]] as const) { let l = adj.get(a); if (!l) adj.set(a, (l = [])); l.push({ to: b, d: i }); }
-  });
-  const dist = new Map<string, Map<string, number>>();
-  for (const r of def.rooms) {
-    const m = new Map<string, number>([[r.id, 0]]);
-    const q = [r.id];
-    while (q.length) { const c = q.shift()!; for (const e of adj.get(c) ?? []) if (!m.has(e.to)) { m.set(e.to, m.get(c)! + 1); q.push(e.to); } }
-    dist.set(r.id, m);
-  }
-  return (from, to) => {
-    if (from === to) return null;
-    const dt = dist.get(to)!;
-    let best: { d: number; k: number } | null = null;
-    for (const e of adj.get(from) ?? []) { const k = dt.get(e.to) ?? 1e9; if (!best || k < best.k) best = { d: e.d, k }; }
-    return best ? best.d : null;
-  };
-}
-
-/** Direction stencils beside doorways in corridors and junction rooms; relay glyphs over relay-room doors. */
-function wayfinding(level: Level, atlas: S.DecalAtlas, decals: (roomId: string) => S.DecalBatch, wallAt: (roomId: string, x: number, z: number, nx: number, nz: number, margin: number) => boolean,
-  claim: (roomId: string, x: number, z: number, nx: number, nz: number, w: number, y0: number, y1: number, test?: boolean) => boolean, rdecals: (roomId: string) => S.DecalBatch = decals): void {
-  const def = level.def;
-  const next = routeTable(level);
-  const targets = [
-    ...def.relays.map((r) => ({ room: r.roomId, label: 'RELAY ' + relayLetter(r.label) })),
-    { room: def.lift.lobbyRoomId, label: 'LIFT' },
-  ];
-  const doorCount = new Map<string, number>();
-  for (const d of def.doorways) for (const r of [d.a, d.b]) doorCount.set(r, (doorCount.get(r) ?? 0) + 1);
-  for (const room of def.rooms) {
-    const junction = room.kind === 'corridor' || room.kind === 'lobby' || (doorCount.get(room.id) ?? 0) >= 4;
-    if (!junction) continue;
-    const byDoor = new Map<number, string[]>();
-    for (const t of targets) { const d = next(room.id, t.room); if (d !== null) { let l = byDoor.get(d); if (!l) byDoor.set(d, (l = [])); l.push(t.label); } }
-    for (const [di, labels] of byDoor) {
-      const d = def.doorways[di]!;
-      const rc = { x: (room.rect.x0 + room.rect.x1) / 2, z: (room.rect.z0 + room.rect.z1) / 2 };
-      const nx = d.normalAxis === 'x' ? Math.sign(rc.x - d.at.x) : 0, nz = d.normalAxis === 'z' ? Math.sign(rc.z - d.at.z) : 0;
-      // the door plate takes side +1 when it can: signs prefer side -1, then step further out
-      const yTop = 2.15, yBot = 2.05 - (labels.length - 1) * 0.24 - 0.11;
-      let placed = false;
-      for (const extra of [0, 1.1]) for (const side of [-1, 1]) {
-        if (placed) break;
-        const off = d.width / 2 + 0.62 + extra;
-        const x = d.normalAxis === 'z' ? d.at.x + side * off : d.at.x, z = d.normalAxis === 'x' ? d.at.z + side * off : d.at.z;
-        if (!wallAt(room.id, x, z, nx, nz, 0.5)) continue;
-        if (!claim(room.id, x, z, nx, nz, 0.95, yBot, yTop)) continue;
-        placed = true;
-        // arrow points at the door, in the viewer's screen space (right = (nz, -nx))
-        const toDoor = (d.at.x - x) * nz + (d.at.z - z) * -nx;
-        const left = toDoor < 0;
-        labels.sort().forEach((label, i) => {
-          const reg = atlas.add(`way:${label}:${left ? 'l' : 'r'}`, 512, 100, (g, w, h) => { S.paintArrow(g, w, h, '#d6a422', label, left, hashStr(label)); g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(18,18,16,0.92)'; g.fillRect(0, h * 0.06, w, h * 0.88); g.globalCompositeOperation = 'source-over'; });
-          decals(room.id).wall(x, 2.05 - i * 0.24, z, nx, nz, 0.95, 0.19, reg);
-        });
-      }
-    }
-  }
   // relay glyph over (or beside) each entrance to a relay room, on the outside
   for (const r of def.relays) {
     const L = relayLetter(r.label);

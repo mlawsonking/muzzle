@@ -11,7 +11,9 @@
  * Hunter read (--only creature [--filter regex], creature-mem): posed at 3/5/8 m in the Spine, Machine Hall and Hydrophone
  * Lab, roam/stalk/charge/wind-up, flash frame (+ memory at +1 s/+3 s). Relays (--only relay): the throw (hold, arc, +0.5 s,
  * +3 s) by the thrower, from 3 m and from the doorway, plus a per-tick luminance check of the arc; --only relaydoor: relay
- * doors from 15-25 m, dark and flash, before/after; --only routes: six flashes along the walk from the lobby to each relay.
+ * doors from 15-25 m, dark and flash, before/after; --only routes: six flashes along the walk from the lobby to each relay;
+ * --only wayfind [--filter regex]: route signage, a flash at the lobby exit and at each junction of each route, the Spine
+ * from both ends, relay doors from ~15 m (+ the memory), plan boards, dark frames of the relay doors' double pips.
  * Usage: node scripts/shots.cjs [--only name] [--quality low|medium|high] [--stats]
  *                               [--extra "&memreproj=0"] [--prefix tag-]
  */
@@ -437,6 +439,39 @@ const LOCATIONS = [
             await shot(page, `route-${'ABC'[ri]}-${k + 1}.png`);
           }
         }
+      }
+      if (only === 'wayfind') {
+        // route signage: for each route from the lobby, a flash frame at the lobby exit and at every junction on it,
+        // facing the way of travel; both ends of the Spine; each relay room's door from ~15 m along its corridor;
+        // the plan boards. Junction frames stand ~4 m before that junction's hanging sign (the reading distance: from
+        // ~6 m on, anything straight ahead sits in the lit muzzle smoke of the flash frame). Files way-*.png (the
+        // verdicts are written down by a person looking at them).
+        console.log('wayfinding: junction flashes');
+        await page.evaluate(() => { for (const d of document.querySelectorAll('body > div')) if (d.style.cssText.includes('monospace')) d.style.display = 'none'; const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        const E = -Math.PI / 2, W = Math.PI / 2, N = 0, S = Math.PI; // yaw: 0 faces north (-z), +pi/2 faces west
+        const V = [
+          ['A1-spawn', 6, 27.5, E], ['A2-lobby-to-checkpoint', 7, 25.6, N], ['A3-checkpoint', 7, 20.6, N], ['A4-ncorr-entry', 7, 11.4, N],
+          ['A5-ncorr-west', 8.5, 10.5, E], ['A6-ncorr-to-hydro', 22.5, 10.5, E], ['A7-hydro-entry', 26, 8.2, N],
+          ['B1-spawn', 6, 27.5, E], ['B2-lobby-exit', 9.2, 27.5, E], ['B3-spine-west', 20, 27.5, E], ['B4-spine-mid', 33, 27.5, E],
+          ['B5-spine-east', 44.5, 27.5, E], ['B6-spine-hall-turn', 50.8, 27.5, E], ['B7-hall-entry', 54, 25, N], ['B8-hall-turn', 54.3, 14.4, E],
+          ['C1-spawn', 6, 27.5, E], ['C2-lobby-exit', 9.2, 27.5, E], ['C3-spine-west', 20, 27.5, E], ['C4-spine-mid', 33, 27.5, E],
+          ['C5-spine-east', 44.5, 27.5, E], ['C6-pump-entry', 50, 30.2, S], ['C7-pump-to-flood', 50, 36.5, S],
+          ['end-spine-from-west', 11.8, 27.5, E], ['end-spine-from-east', 55.4, 27.5, W],
+          ['door-A-15m', 11, 10.5, E], ['door-A-15m-side', 11, 11.4, E], ['door-B-15m', 39, 27.5, E], ['door-B-15m-side', 39, 28.4, E], ['door-C-pump-10m', 50, 29.4, S], ['door-C-drain-15m', 29, 47.25, E],
+          ['plan-lobby', 7, 26.5, E + 0.35], ['plan-spine', 31, 28.6, N], ['plan-ncorr', 41.3, 9.6, S],
+          ['dark-pips-B-20m', 34, 27.5, E], ['dark-pips-B-3m', 53.2, 28.5, N], ['dark-pips-A-20m', 6.2, 10.5, E],
+          ['AB-ncorr-east', 40, 10.5, E], ['BC-hall-to-coolant', 63, 22, S], ['CA-pump-north', 50, 31, N],
+        ];
+        const pick = filterRe ? V.filter((v) => filterRe.test(v[0])) : V;
+        for (const [name, x, z, yaw] of pick) {
+          await place(page, { x, z, yaw, pitch: 0.06, hunter: null });
+          const dark = name.startsWith('dark-');
+          await page.evaluate((dark) => { const m = window.__muzzle; m.world.player.weapon.mag = 12; window.__muzzleRender.fx.reset(); m.teleportHunter(68.5, 36); m.step(dark ? 700 : 40); if (!dark) { m.pulse('fire'); m.step(1); } }, dark);
+          await shot(page, `way-${name}.png`);
+          if (name.startsWith('door-')) { await page.evaluate(() => window.__muzzle.step(12)); await shot(page, `way-${name}-mem.png`); } // +0.2 s: the memory
+        }
+        const rs = await page.evaluate(() => { const c = window.__muzzleRender.camera; let s = c; while (s.parent) s = s.parent; let r = null; s.traverse((o) => { if (o.userData && o.userData.routeSigns) r = o.userData.routeSigns; }); return r; });
+        console.log('route signs:', JSON.stringify(rs));
       }
       if (!only || only === 'smoke') {
         console.log('second shot through the first shot\'s smoke');
