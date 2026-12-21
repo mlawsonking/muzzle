@@ -90,9 +90,28 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
   const fire = (page) => page.evaluate(() => { const m = window.__muzzle; m.pulse('fire'); m.step(1); });
   const flashFrame = async (page, file, note) => { await fire(page); await shot(page, file, note); };
 
+  /** in the car as the doors close: turn back to the doors (the bot walked in facing the back wall) and fire */
+  const doorsShot = async (page) => {
+    // step until the doors are half shut (they start as it reaches them), facing them
+    await page.evaluate(() => { const m = window.__muzzle; const d = () => m.world.doors.find((x) => x.doorwayId === m.world.level.def.lift.doorwayId); for (let i = 0; i < 240 && !(d().openAmount < 0.62 && !d().open); i++) { m.look(-Math.PI / 2, 0.1); m.step(1); } m.look(-Math.PI / 2, 0.1); });
+    await settle(page, 300);
+    await flashFrame(page, 'descent-7-doors-flash.png', 'beat 7: the doors closing on it, flash');
+  };
   const timeline = [];
+  if (args.includes('--only-doors')) {
+    try {
+      const page = await open('&beat=7');
+      await until(page, "d && d.sub === 'closing'", { chunk: 20 });
+      await doorsShot(page);
+      await page.evaluate(() => window.__muzzle.step(12)); await settle(page, 300);
+      await shot(page, 'descent-7-doors-memory.png', 'beat 7: the memory of it as the doors shut');
+      await page.close();
+    } finally { console.log(errors.length ? `console errors (${errors.length}):\n  ${errors.join('\n  ')}` : 'console errors: none'); await browser.close(); server.close(); }
+    return;
+  }
   try {
     // ------------------------------------------------------------------ the whole Descent, then Night 1
+    if (!args.includes('--only-passby')) {
     const page = await open('');
     const s0 = await status(page);
     console.log(`start: mode=${s0.s.mode} beat=${s0.d && s0.d.beat} screen=${s0.s.screen}`);
@@ -155,8 +174,7 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     await until(page, "d && d.line === 'b7_board'", { chunk: 20 });
     await settle(page, 1200); await shot(page, 'descent-7-board-dark.png', 'beat 7: "Get in."');
     await until(page, "d && d.sub === 'closing'", { chunk: 20 });
-    await page.evaluate(() => window.__muzzle.step(18));
-    await flashFrame(page, 'descent-7-doors-flash.png', 'beat 7: the doors closing on it, flash');
+    await doorsShot(page);
     st = await until(page, "d && d.done", { chunk: 20 });
     timeline.push(['done', st.s.time]);
     await settle(page, 1400); await shot(page, 'descent-7-down-black.png', 'the lift goes down (black)');
@@ -172,19 +190,27 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     await page.waitForFunction(() => { const t = document.querySelector('#ui .teach.on'); return t && /plan/.test(t.textContent); }, null, { timeout: 30000 }).catch(() => null);
     for (let i = 0; i < 10; i++) { const on = await page.evaluate(() => { const t = document.querySelector('#ui .teach.on'); return t && /plan/.test(t.textContent); }); if (on) break; await page.evaluate(() => window.__muzzle.step(15)); await frames(page, 2); }
     await settle(page, 1400); await shot(page, 'descent-night1-plan-dark.png', 'Night 1: first frame with the plan line');
-    await page.evaluate(() => window.__muzzle.look(Math.PI / 2 + 0.25, 0.02));
+    await page.evaluate(() => { const m = window.__muzzle; const p = m.world.player.pos; m.look(Math.atan2(-(11 - p.x), -(24.6 - p.z)), 0.05); }); // the plan board on the lobby's east wall
     await flashFrame(page, 'descent-night1-plan-flash.png', 'Night 1: the plan line over a flash toward the plan board');
     await page.close();
+    }
 
     // ------------------------------------------------------------------ the pass-by, in a flash (a mistake), and the fail fade
-    if (!args.includes('--no-passby')) {
+    if (!args.includes('--no-passby') && !args.includes('--only-passby-skip')) {
       const p2 = await open('&beat=4');
       await until(p2, "d && d.sub === 'pause'", { chunk: 20 });
       const dd = await p2.evaluate(() => { const w = window.__muzzle.world; return Math.hypot(w.hunters[0].pos.x - w.player.pos.x, w.hunters[0].pos.z - w.player.pos.z); });
-      await p2.evaluate(() => window.__muzzle.step(30)); await settle(p2, 300);
+      await p2.evaluate(() => window.__muzzle.step(30));
+      // the panicked player turns toward it (turning makes no sound) and fires
+      await p2.evaluate(() => { const m = window.__muzzle; const w = m.world, h = w.hunters[0]; m.look(Math.atan2(-(h.pos.x - w.player.pos.x), -(h.pos.z - w.player.pos.z)), 0.12); });
+      await settle(p2, 300);
+      // software GL takes seconds per frame: hold the (wall-time) fade back for these two frames, which a player sees
+      // in the ~1 s before the black comes down
+      const hold = await p2.addStyleTag({ content: '#ui .hud > div.curtain { transition: none !important; opacity: 0 !important; }' });
       await flashFrame(p2, 'descent-4-passby-flash.png', `beat 4: closest approach (${dd.toFixed(2)} m), the panicked shot`);
       await p2.evaluate(() => window.__muzzle.step(8));
-      await shot(p2, 'descent-4-heard.png', 'beat 4: it turns on you');
+      await shot(p2, 'descent-4-heard.png', 'beat 4: it turns on you (the memory of the flash)');
+      await hold.evaluate((el) => el.remove());
       await until(p2, "d && d.curtain", { chunk: 20, maxTicks: 600 });
       await p2.evaluate(() => window.__muzzle.step(60)); await settle(p2, 2600);
       await shot(p2, 'descent-4-fail-curtain.png', 'beat 4 fail: "It heard you." on black');
@@ -195,7 +221,7 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
       await p2.close();
     }
     // ------------------------------------------------------------------ the charge, close: a player who waits before firing
-    if (!args.includes('--no-charge')) {
+    if (!args.includes('--no-charge') && !args.includes('--only-passby')) {
       // the correct bot fires at once; for this frame the player (the no-shoot bot) holds fire until it is close
       const p4 = await (async () => {
         const page = await browser.newPage({ viewport: VIEW });

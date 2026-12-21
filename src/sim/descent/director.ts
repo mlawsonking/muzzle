@@ -455,16 +455,18 @@ export class DescentDirector implements WorldScript {
         b.staggerable = false;
         b.command({ kind: 'hold', posture: 'windup', face: M.liftDoorOut }, t);
         if (h.mode !== 'dormant') b.shriek();
-        this.sub = 'closing'; this.mark = t;
+        this.sub = 'closing'; this.mark = t; this.mark2 = 0;
       }
     }
     if (this.sub === 'closing') {
       const { index, st } = this.door(w, def.lift.doorwayId);
-      if (st.open) setDoor(w, index, false, 'world', false, events, 'lift');
-      if (!st.open) st.locked = true;
-      // the hunter comes on to the doors as they shut (a puppet: it never reaches through a closed door)
-      if (b.order.kind === 'hold' && t - this.mark > 0.4 && dist(h.pos, M.liftDoorOut) > 0.6) b.command({ kind: 'walk', to: [M.liftDoorOut], speed: 3.4, stepDb: 6, posture: 'lunge', mode: 'charge', then: 'hold', face: { x: 1.5, z: 44.5 } }, t);
-      if (!st.open && st.openAmount <= 0 && t - this.mark > 2.6) {
+      // it comes on to the doors (a puppet now: it never reaches through a closed door, it never strikes)
+      if (b.order.kind === 'hold' && dist(h.pos, M.liftDoorOut) > 0.6) b.command({ kind: 'walk', to: [M.liftDoorOut], speed: 3.4, stepDb: 6, posture: 'lunge', mode: 'charge', then: 'hold', face: { x: 1.5, z: 44.5 } }, t);
+      // the doors start to shut as it reaches them (or after 1.6 s): the last thing seen is it, in the gap
+      const near = dist(h.pos, M.liftDoorOut) < 2.4;
+      if (st.open && (near || t - this.mark > 1.6)) setDoor(w, index, false, 'world', false, events, 'lift');
+      if (!st.open) { st.locked = true; if (this.mark2 <= 0) this.mark2 = t; }
+      if (!st.open && st.openAmount <= 0 && this.mark2 > 0 && t - this.mark2 > 2.0) {
         // the lift goes down: its machinery runs on (presentation reads lift.phase) while the game holds the black.
         // No 'win' event and no stats: the Descent is not a night.
         this.done = true; this.doneAt = t;
