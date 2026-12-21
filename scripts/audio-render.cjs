@@ -507,6 +507,47 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     check(hum > -50, 'relay thrown: the hum is clearly audible in the room afterwards (80-450 Hz RMS > -50 dBFS)', report.relay.humDb);
   }
 
+  // ---------------------------------------------------------- The Descent: the presence under its scripted hunter
+  const descentPresence = (name, loud, quiet, back) => {
+    const r = R[name]; if (!r) return;
+    const P = r.probes.filter((p) => p[0] === 'presence').map((p) => p[1]);
+    const marks = Object.fromEntries(r.marks);
+    const phase = (sub) => P.filter((x) => x.sub === sub);
+    const qStart = marks[quiet]; const bStart = marks[back];
+    const loudP = phase(loud).filter((x) => x.on);
+    const quietP = P.filter((x) => x.sub === quiet && x.t > qStart + 0.5);
+    const backP = P.filter((x) => x.sub === back && x.t > bStart + 0.6 && x.t < bStart + 4);
+    const W = (a2, b2) => windowRmsDb(r.Ld, r.Rd, sr, a2, b2, 0.05);
+    const out = {
+      loudMaxDb: +Math.max(-200, ...loudP.map((x) => x.db)).toFixed(1), loudMinDist: +Math.min(99, ...loudP.map((x) => x.dist)).toFixed(2),
+      quietSeconds: +(quietP.length * 0.1).toFixed(1), quietAllOff: quietP.length > 0 && quietP.every((x) => !x.on),
+      backOn: backP.length > 0 && backP.every((x) => x.on), backDb: +(backP.length ? Math.max(...backP.map((x) => x.db)) : -200).toFixed(1),
+      quietBufferMaxDb: quietP.length ? +Math.max(...W(qStart + 0.5, qStart + 0.5 + quietP.length * 0.1)).toFixed(1) : null,
+    };
+    report[name] = out;
+    console.log(`   ${name}`, JSON.stringify(out));
+    check(out.loudMaxDb > -35, `${name}: its presence is loud as it comes (${loud})`, out.loudMaxDb);
+    check(out.quietAllOff && out.quietSeconds >= 2, `${name}: silent while it listens (${quiet}), every probe off after 0.5 s`, { s: out.quietSeconds, allOff: out.quietAllOff });
+    check(out.backOn, `${name}: the presence returns when it moves on (${back})`, out.backDb);
+    if (name === 'descent-passby') {
+      // behind the closed plant door it is muffled; through the open door and down the gallery it grows as it closes
+      // (the presence curve tops out at ~-13 dBFS inside ~5 m)
+      const all = phase('approach').filter((x) => x.on);
+      if (args.includes('--probes')) console.log('   approach', all.map((x) => `${x.dist.toFixed(1)}:${x.db.toFixed(0)}`).join(' '));
+      const i0 = all.findIndex((x) => x.db > -35);
+      const behind = all.slice(0, Math.max(0, i0));
+      const gal = all.slice(Math.max(0, i0)).filter((x) => x.dist > 5);
+      const c = corr(gal.map((x) => -x.dist), gal.map((x) => x.db));
+      const rise = gal.length ? gal[gal.length - 1].db - gal[0].db : 0;
+      report[name].behindDoorDb = +(behind.length ? Math.max(...behind.map((x) => x.db)) : -200).toFixed(1);
+      report[name].galleryCorr = +c.toFixed(3); report[name].galleryRiseDb = +rise.toFixed(1);
+      check(behind.length > 10 && report[name].behindDoorDb < -40, 'descent-passby: behind the closed door it is muffled (< -40 dBFS)', report[name].behindDoorDb);
+      check(gal.length > 20 && c > 0.9 && rise > 6, 'descent-passby: down the gallery the presence grows as it closes (corr > 0.9, > 6 dB from 12 m to 5 m)', { corr: +c.toFixed(3), rise: +rise.toFixed(1) });
+    }
+  };
+  descentPresence('descent-bars', 'atbars', 'listen', 'leave');
+  descentPresence('descent-passby', 'approach', 'pause', 'pass');
+
   check(consoleErrors.length === 0, 'no console errors/warnings in the harness page', consoleErrors.slice(0, 5));
 
   // ------------------------------------------------------------ files
@@ -524,6 +565,7 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
       'nav-touch.wav': cat(['nav-wall-slide', 'nav-bump', 'nav-free']),
       'nav-doorway-open-vs-closed.wav': cat(['nav-door-open', 'nav-door-closed']),
       'step-echo-by-room.wav': cat(['echo-records', 'echo-spine', 'echo-machine_hall']),
+      'descent-bars.wav': cat(['descent-bars']), 'descent-passby.wav': cat(['descent-passby']),
     };
     for (const [f, [L, Rr]] of Object.entries(outs)) if (L.length) writeWav(path.join(OUT, f), L, Rr, sr);
     const spec = (f, n, a, b, N) => { if (R[n]) spectrogram(path.join(OUT, f), R[n].Ld, R[n].Rd, sr, a, b, N); };
@@ -540,6 +582,8 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     if (R.charge) { const m = Object.fromEntries(R.charge.marks); for (const [f, a, b] of [['hunter-shriek.wav', m.shriek - 0.2, m.shriek + 2], ['hunter-kill.wav', m.windup - 1.5, m.strike + 2.5]]) { const i0 = Math.floor(a * sr), i1 = Math.floor(b * sr); writeWav(path.join(OUT, f), R.charge.Ld.slice(i0, i1), R.charge.Rd.slice(i0, i1), sr); } }
     if (R.world) { const m = Object.fromEntries(R.world.marks); const i0 = Math.floor((m.relay - 0.2) * sr), i1 = Math.floor((m.relay + 4) * sr); writeWav(path.join(OUT, 'relay-thrown.wav'), R.world.Ld.slice(i0, i1), R.world.Rd.slice(i0, i1), sr); }
     spec('spec-reload.png', 'reload', 0, 9);
+    spec('spec-descent-bars.png', 'descent-bars', 0, 26);
+    spec('spec-descent-passby.png', 'descent-passby', 0, 44);
     fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));
     console.log('wrote', OUT);
   }

@@ -18,7 +18,7 @@ const R = (id: string, name: string, kind: RoomKind, x0: number, z0: number, x1:
   ({ id, name, kind, rect: { x0, z0, x1, z1 }, ceiling, acoustics });
 
 const rooms: RoomDef[] = [
-  R('sl2_cage', 'Holding Cage', 'closet', 40, 14, 44, 18, 2.5, ac('small', 0.3, 'concrete')),
+  R('sl2_cage', 'Holding Cage', 'stairwell', 40, 14, 44, 18, 2.5, ac('small', 0.3, 'concrete')),
   R('sl2_grate', 'Grate Walk', 'corridor', 24, 14, 40, 17, 2.8, ac('large', 0.6, 'concrete')),
   R('sl2_return', 'Return Passage', 'corridor', 22, 11, 40, 14, 2.8, ac('large', 0.65, 'grate')),
   R('sl2_plant', 'Pump Plant', 'utility', 4, 6, 22, 14, 3.6, ac('large', 0.6, 'concrete')),

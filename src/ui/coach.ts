@@ -58,7 +58,8 @@ export const HINTS: readonly HintDef[] = [
   {
     key: 'brief1', flag: 'brief', min: 5.5, max: 5.5, prio: 45,
     text: () => 'The station’s power is cut at three relay panels. Their red lights still burn.',
-    want: (w, _f, c) => w.time > 0.8 && !c.isSeen('brief') && !c.planMode,
+    // the plan line (once, after The Descent) stands in for this one
+    want: (w, _f, c) => w.time > 0.8 && !c.isSeen('brief') && !(c.planMode && !c.isSeen('plan')),
   },
   {
     key: 'brief2', flag: 'brief', min: 5.5, max: 5.5, prio: 44,

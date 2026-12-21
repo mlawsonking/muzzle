@@ -39,7 +39,8 @@ Presentation layers import only from `src/sim/index.ts` (the public API) and `sr
 ## Sim public API (`src/sim/index.ts`)
 
 World
-- `createWorld({ seed, level?, brain?, memory? }): World` — `level` is a `Level` or `LevelDef` (default M1); `brain` is a `HunterBrain` or `(hunterId) => HunterBrain` (default `AuditorBrain`); `memory` is fed to `brain.deserialize` (a corrupt blob means fresh memory).
+- `createWorld({ seed, level?, brain?, memory?, mode? }): World` — `level` is a `Level` or `LevelDef` (default M1); `brain` is a `HunterBrain` or `(hunterId) => HunterBrain` (default `AuditorBrain`); `memory` is fed to `brain.deserialize` (a corrupt blob means fresh memory); `mode` `'night'` (default) or `'descent'` (no automatic win on boarding: its director ends it).
+- `createDescentWorld(seed, beat = 1): World` — The Descent at the start of a beat (the checkpoint mechanism; see "The Descent"). `descentOf(world)` → its `DescentDirector` or null.
 - `step(world, input): SimEvent[]` — advance one tick, return that tick's events. Frozen (returns `[]`) once `phase !== 'playing'`.
 - `makeInput(partial)`, `NEUTRAL_INPUT` — build `Input` structs.
 - `teleportPlayer(world, x, z, yaw?)`, `teleportHunter(world, x, z, i?)` — debug/test; return false if the body does not fit.
@@ -47,7 +48,7 @@ World
 - `hashWorld(world)`, `snapshot(world)` — deterministic state hash / JSON-safe dump.
 - `getLevel(def = LEVEL_M1): Level` — build + memoise the runtime level.
 
-`World` fields (read-only for everyone but the sim): `seed, tick, time, phase ('playing'|'dead'|'won'), level, player, hunters[], brains[] (parallel to hunters), doors[] (DoorState: doorwayId, index, open, locked, openAmount 0..1 animated over 0.6 s), relays[] (id, thrown, progress, thrownAt), lift (phase 'unpowered'|'ready'|'moving'|'open', eta), stats (shots, hunterHits, relays, deathTime, winTime)`.
+`World` fields (read-only for everyone but the sim): `seed, mode ('night'|'descent'), script? (a WorldScript: the Descent's director, run at the end of every step), tick, time, phase ('playing'|'dead'|'won'), level, player, hunters[], brains[] (parallel to hunters), doors[] (DoorState: doorwayId, index, open, locked, openAmount 0..1 animated over 0.6 s), relays[] (id, thrown, progress, thrownAt), lift (phase 'unpowered'|'ready'|'moving'|'open', eta), stats (shots, hunterHits, relays, deathTime, winTime)`.
 
 `PlayerState`: `pos, prevPos, vel, yaw, pitch, prev*, eyeHeight (1.62 stand / 1.05 crouch), radius 0.3, mode ('idle'|'walk'|'run'|'crouch'), crouching, stamina 0..1, bobPhase (+π per footstep: use sin(bobPhase)), noise 0..1, roomId, alive, interact {kind: 'door'|'relay'|'lift-panel'|null, targetId, progress}, weapon (WeaponState: weaponId, mag, reloading, reloadTimer, cooldown, flash = seconds of muzzle flash left, shotsFired)`.
 
@@ -58,6 +59,7 @@ Movement: walk 1.6 m/s, run 4.2 (stamina drains in 9 s, refills in 6 s, needs 0.
 Level (`Level`, derived from one `LevelDef` in `src/sim/level/m1.ts`):
 - `def` — the authored data: `rooms` (id, name, kind, rect, ceiling, acoustics {volume, reverb 0..1, floor 'concrete'|'grate'|'water'|'tile', damping 0..1}), `doorways` (id, a, b, normalAxis, at, width, height?, door? {initiallyOpen, locked?, heavy?}), `props` (kind pillar|locker|desk|tank|crate|shelf, rect, height), `hidingSpots`, `relays` (pos, facingYaw = the way the panel faces), `lift` (carRoomId, lobbyRoomId, doorwayId, panelPos, travelTime 45), `playerSpawn`, `hunterSpawns`, `leds` (3D pos, color, blinkPeriod; self-lit, not light sources).
 - `walls: WallSegment[]` — vertical quads floor→`height` (= room ceiling); `normal` points into `roomId`. Shared edges produce two back-to-back segments (one per room). Doorway gaps are already cut out.
+- **Barred openings** (`DoorwayDef.barred`, `DoorFrame.barred`; additive, none on M1): a grille across a doorway. Sound (a normal open portal, and direct when in line of sight), light, line of sight and bullets pass (`raycast`/`lineOfSight` ignore it: the gaps are wider than a round); bodies do not (`collision.bars`: `circleBlocked`, `moveCircle`, `crossesBarrier`, and therefore the nav grid, which never routes through it); `ctx.strike()` never kills through one (`collision.crossesBars`). No door, no egress marker; a wall to the touch (`audio/nav.ts`); drawn as vertical bars + rails (`render/grilles.ts`).
 - `lintels` — wall above each doorway (`bottom` = door height 2.2, `top` = that room's ceiling), one per side.
 - `doorFrames[i]` — jamb `a`→`b`, `normal` from room a to room b, `height`, `hasDoor`; index = doorway index = `DoorState.index`.
 - `floors`, `ceilings` — one rect per room (`material` on floors).
@@ -207,6 +209,43 @@ URL params: `?seed=N` (else random), `?autostart=1` (skip title, no pointer lock
 `world` (live getter), `settings`, `game`, `setInput(partial)` (merged over input **every tick until changed**; `{}` clears; yaw/pitch deltas are per tick), `look(yaw, pitch?)` (absolute), `pulse('fire'|'reload'|'interact')` (true for exactly one tick), `teleport(x, z, yaw?) → bool`, `fullbright(bool)`, `stepPaused` (get/set: stop real-time stepping), `step(n = 1) → SimEvent[]` (works while paused; renders on the next frame), `getState()` (JSON: phase, screen, tick, time, player {x, z, yaw, pitch, room, mode, mag, reloading, flash, stamina}, hunter {x, z, mode, room, alert}, relaysDone, relaysTotal, lift, liftEta, shots, hunterHits), `overlay(text, map?)`, `teleportHunter(x, z)`, `hash()` (= `String(hashWorld(world))`, to compare a live run tick-for-tick with a headless one), `ready: true`. With `?debug=1` the audio engine also exposes `window.__muzzleAudio` (`getDebugInfo()`: voices, sustained loops, reverb slots, threat, beacons played, last sounds).
 **Determinism across engines:** a seed reproduces a run exactly within one JS engine (Node ↔ Node, Chromium ↔ Chromium: `hash()` matches tick for tick), but results are **not bit-identical between Node and Chromium**: transcendental `Math` functions (`sin`, `cos`, `atan2`, `exp`, `log`, `pow`…) may differ by 1 ULP between V8 builds/platform libms, and the sim's chaotic dynamics amplify that. Seeds (and recorded inputs) are therefore not portable across engines: compare a browser run with a browser run (`scripts/engine-parity.cjs` shows where they diverge).
 Recipe: wait for `__muzzle.ready`; set `stepPaused = true`; drive with `setInput`/`pulse` + `step(n)` for deterministic captures. Note the fire-rate cap: a second `pulse('fire')` within 24 ticks of the last shot is ignored.
+
+## The Descent (the playable prologue)
+
+A ~3 minute scripted first run on its own small level, `LEVEL_DESCENT` (`src/sim/level/descent.ts`: Sublevel 2, a service
+annex of 9 rooms east to west: Holding Cage, Grate Walk with a 10 m barred grille onto the Return Passage, Pump Plant, Pipe
+Gallery, Long Walk, Relay Room, Lift Lobby, Lift Car; one relay; a 15 s lift), built through the same data path as M1.
+- `src/sim/descent/director.ts` — `DescentDirector` (a `WorldScript`): the beat state machine, pure and deterministic.
+  Beats: 1 light (fire; walk by memory; green = way out) · 2 hearing it (it walks the passage behind the bars; turn to it) ·
+  3 it hears you (fire once: it slams to the bars; be still until it leaves) · 4 letting it pass (against the wall; it walks
+  the gallery, stops beside you, listens, passes; any sound you make = fail) · 5 the scream (shriek + charge from behind;
+  a hit staggers it 2.4 s; get through the relay door and shut it; no hit = fail, 3 hits = it commits = fail, door left
+  open = fail; reload taught if low) · 6 the relay (hold E; the arc) · 7 the lift (call; it comes from far away timed to
+  arrive just after the doors open; get in; the doors close on it). Beats advance only on what the player did. It names
+  lines (`DescentLine`, `DescentFail`); the words are in `src/ui/descent-lines.ts`. A fail sets `fail` (and a strike
+  kills for real behind the fade); the game waits `DESCENT_FAIL_TICKS` (3.5 s: fade + one line) and re-creates the world
+  with `createDescentWorld(seed, beat)`. The end (doors shut, +2.6 s) sets `done` and phase `won` without a `win` event;
+  the lift machinery keeps running while the game holds black for `DESCENT_END_TICKS`, then Night 1 starts.
+- `src/sim/hunter/tutorial.ts` — `TutorialBrain`: a scripted puppet (orders `idle`/`hold`/`walk`/`charge`/`pursue`),
+  never the Auditor; it may read the player's position; it writes the same presentation hints (posture, headYaw,
+  stepDb), so the presence rule and the renderer work unchanged; `serialize()` is null. The Auditor's memory, fairness
+  invariants and tests are untouched (they run on nights only).
+- Game (`src/game/game.ts`): `mode` 'night' | 'descent'; `startDescent(beat)`, `skipDescent()` (pause, only once
+  completed), `toNight()` (the transition: same screen, no title, `recordNightStarted`); no memory saved, no stats,
+  no death/win screens in the Descent. The renderer follows `world.level` and rebuilds its stage when it changes.
+- Meta: `muzzle.meta.v1.descents` (count, written only once > 0). Begin runs the Descent while it is 0 (first run, also
+  for existing players), then the title offers "The Descent" (replay) and pause offers "Skip The Descent".
+  `recordDescentDone()` marks look/move/fire/hit/reload/door/relay/still as taught and queues the `plan` hint: the first
+  night after it opens with "The plan is on the wall. Fire to read it. Three relays, then the lift." (`Coach.planMode`).
+- HUD: in the Descent the director's line is the only text (`.teach`), plus the interact prompt; fails and the lift ride
+  use a black curtain (`UINotice` `curtain`). Teaching lines (Descent and night coach) sit at 77.5 % of the height,
+  ~21 px at 1080p (clamp 16-24 px), warm off-white at 86 % alpha with a soft dark halo, 1.1 s in / 1.6 s out.
+- Debug: `?debug=1&autostart=1&mode=descent&beat=N` starts at beat N; `&bot=descent[:mistake]` plays it with the
+  `DescentBot` (`src/bot/descent.ts`; mistakes `move-on-pass`, `no-shoot`, `turret`, `leave-door`, `stay-out`,
+  `fire-in-lift`); `__muzzle.descent()` → status. Headless: `npx tsx scripts/descent.ts [--mistake m] [--from N] [--verbose]`;
+  live captures: `node scripts/descent-shots.cjs` (docs/screens/descent-*.png); audio: `node scripts/audio-render.cjs
+  descent-bars descent-passby`. Tests: `tests/descent.test.ts`, `tests/descent-meta.test.ts`.
+- Bot observations carry `tutorial: {beat, line, fail}` in the Descent only (the line is on the player's screen).
 
 ## M1 level
 

@@ -5,8 +5,9 @@
  * by frame (ctx.suspend at every 1/60 s). Returns the rendered stereo buffer plus probes.
  */
 import { createMuzzleAudio, type AudioLayers, type MuzzleAudio } from '../src/audio/engine';
+import { DescentBot, observe } from '../src/bot';
 import {
-  createWorld, LEVEL_M1, makeInput, propagate, roomAt, step, teleportHunter, teleportPlayer, type LevelDef,
+  createDescentWorld, createWorld, descentOf, LEVEL_M1, makeInput, propagate, roomAt, step, teleportHunter, teleportPlayer, type LevelDef,
   type HunterBrain, type HunterMode, type Input, type SimEvent, type SoundEvent, type SoundKind, type World,
 } from '../src/sim';
 
@@ -23,6 +24,10 @@ interface Scene {
   level?: LevelDef;
   layers: Partial<AudioLayers>;
   settings?: { dynamicRange?: 'full' | 'night' };
+  /** build the World with this instead (The Descent: its director and scripted hunter run for real) */
+  make?: () => World;
+  /** the sim drives the hunter (no freezing, its own sounds kept): The Descent scenes */
+  live?: boolean;
   setup(world: World): void;
   frame(c: SceneCtx): FrameOut | void;
 }
@@ -238,7 +243,38 @@ function approachScene(pts: Array<[number, number]>, listener: [number, number, 
 const SPINE_APPROACH: Array<[number, number]> = [[47, 27.5], [14, 27.5]];
 const HALL_APPROACH: Array<[number, number]> = [[69, 12.5], [54, 25.5], [54, 27.5], [42, 27.5]];
 
+/**
+ * The Descent, live: its director and TutorialBrain run, the DescentBot plays; probes the presence (dB, on/off) and the
+ * director's sub-step every 0.1 s. 'descent-bars': beat 3 (fire once; it slams to the bars; be still; it listens;
+ * it leaves). 'descent-passby': beat 4 (against the wall; it walks the gallery, stops beside you, listens, passes).
+ */
+function descentScene(beat: number, dur: number): Scene {
+  const bot = new DescentBot();
+  let events: SimEvent[] = [];
+  let lastSub = '';
+  return {
+    dur, live: true, layers: { ...CLEAN, presence: true, body: true },
+    make: () => createDescentWorld(7, beat),
+    setup() { /* the checkpoint is the setup */ },
+    frame(c) {
+      const w = c.world, d = descentOf(w)!;
+      if (d.sub !== lastSub) { lastSub = d.sub; c.mark(d.sub); }
+      if (c.k % 6 === 0) {
+        const dbg = c.audio.getDebugInfo();
+        const h = w.hunters[0]!;
+        c.probe('presence', { t: c.t, on: dbg.presence?.[0]?.on ?? false, db: dbg.presence?.[0]?.db ?? -200, path: hunterPath(w), sub: d.sub, posture: h.posture, dist: Math.hypot(h.pos.x - w.player.pos.x, h.pos.z - w.player.pos.z) });
+      }
+      const input = w.phase === 'playing' && !d.fail ? bot.act(observe(w, events)) : {};
+      return { input };
+    },
+    // the runner hands back this frame's sim events for the bot's ears
+    onEvents(ev: SimEvent[]) { events = ev; },
+  } as Scene & { onEvents(ev: SimEvent[]): void };
+}
+
 const SCENES: Record<string, () => Scene> = {
+  'descent-bars': () => descentScene(3, 26),
+  'descent-passby': () => descentScene(4, 44),
   /** the level table: every hunter sound at 3/10/20/30 m direct and 15 m through an open / a closed door, then own steps and a shot */
   levels: () => levelsScene(false),
   'levels-night': () => ({ ...levelsScene(false), settings: { dynamicRange: 'night' } }),
@@ -579,7 +615,7 @@ async function render(name: string): Promise<RenderResult> {
   const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(scene.dur * SR), sampleRate: SR });
   // existing scenes predate the navigation cues: they render without them unless a scene asks
   const audio = createMuzzleAudio({ context: ctx, seed: 1234, layers: { nav: false, ...scene.layers }, exposeDebug: false });
-  const world = createWorld({ seed: 7, brain: idleBrain, ...(scene.level ? { level: scene.level } : {}) });
+  const world = scene.make ? scene.make() : createWorld({ seed: 7, brain: idleBrain, ...(scene.level ? { level: scene.level } : {}) });
   scene.setup(world);
   audio.setSettings({ masterVolume: 0.8, mouseSensitivity: 1, reducedFlash: false, fov: 75, ...(scene.settings ?? {}) } as never);
   audio.prepare(world);
@@ -599,8 +635,10 @@ async function render(name: string): Promise<RenderResult> {
         // the scene scripts the hunter: keep the sim from integrating/stepping it on its own
         const h = world.hunters[0]!;
         const keep = { pos: { ...h.pos }, prevPos: { ...h.prevPos }, vel: { ...h.vel }, facing: h.facing, roomId: h.roomId, mode: h.mode, moveSpeed: h.moveSpeed, posture: h.posture };
-        const evs = (world.phase === 'playing' ? step(world, makeInput(out.input ?? {})) : []).filter((e) => !(e.type === 'sound' && e.sound.source === 'hunter') && e.type !== 'hunter-mode');
-        Object.assign(h, keep);
+        const raw = world.phase === 'playing' ? step(world, makeInput(out.input ?? {})) : [];
+        (scene as Scene & { onEvents?(ev: SimEvent[]): void }).onEvents?.(raw);
+        const evs = scene.live ? raw : raw.filter((e) => !(e.type === 'sound' && e.sound.source === 'hunter') && e.type !== 'hunter-mode');
+        if (!scene.live) Object.assign(h, keep);
         const extra = [...(out.events ?? []), ...(name === 'charge' ? chargeTail(sctx) : [])];
         audio.update(world, [...evs, ...extra]);
         if (k % 30 === 0) { const d = audio.getDebugInfo(); debug.push({ t: sctx.t, ...d, last: d.last.slice(-2) }); }

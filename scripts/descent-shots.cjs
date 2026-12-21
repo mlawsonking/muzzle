@@ -57,6 +57,8 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     await page.goto(`http://127.0.0.1:${port}/?debug=1&autostart=1&paused=1&seed=7&quality=${quality}&mode=descent&bot=descent${extra}`);
     await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
     await page.evaluate(() => { window.__muzzle.stepPaused = true; });
+    // the renderer's debug stats box (bottom left) is not part of the game: hide it in these captures
+    await page.addStyleTag({ content: 'body > div[style*="monospace"] { display: none !important; }' });
     await page.waitForTimeout(2000); // lazy creature/viewmodel modules
     return page;
   };

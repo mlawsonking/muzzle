@@ -23,12 +23,12 @@ export function addGrille(f: DoorFrame, add: (k: MatKey, g: THREE.BufferGeometry
     const r = i % 7 === 3 ? 0.014 : 0.019;
     const g = new THREE.CylinderGeometry(r, r, h, 7, 1, true);
     g.translate(f.a.x + ux * t, h / 2, f.a.z + uz * t);
-    add('steel', g);
+    add('metalDark', g);
   }
   for (const y of [0.12, 1.02, h - 0.35]) {
     const g = new THREE.BoxGeometry(w, 0.055, 0.035);
     g.rotateY(yaw);
     g.translate((f.a.x + f.b.x) / 2, y, (f.a.z + f.b.z) / 2);
-    add('metalDark', g);
+    add('metalGrey', g);
   }
 }

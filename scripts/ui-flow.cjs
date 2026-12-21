@@ -2,7 +2,9 @@
  * Headless Chromium check of the shell UI and the full screen flow, on the BUILT game (`npm run build` first).
  *   node scripts/ui-flow.cjs
  * Writes docs/screens/ui-*.png. Fails on any console error in the normal flows.
- * Covers: gate (keyboard only), title, settings, brief, real pointer lock (headless Chromium grants it on a key/click
+ * Covers: gate (keyboard only), title, settings, the first-run Descent (Begin -> The Descent -> lift -> Night 1 with the
+ * plan line; its pause screen), the brief and night onboarding for a player who has done it, Descent replay + skip,
+ * real pointer lock (headless Chromium grants it on a key/click
  * gesture), lock loss -> pause, the ~1 s re-lock cooldown, HUD prompt/objective/onboarding, death via hunter teleport,
  * retry, win via relays+lift driven by debug hooks, quit to title, 5 restarts with listener-leak accounting,
  * debug map, refused/unsupported pointer lock, WebGL2 missing, renderer construction failure, touch device,
@@ -116,7 +118,7 @@ async function focusInfo(page) {
     // ================================================================ main flow
     {
       const { ctx, page, errors } = await newPage(browser, { init: LISTENER_PROBE });
-      await page.goto(base + '?debug=1&seed=7');
+      await page.goto(base + '?debug=1&seed=7&bot=descent');
       await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
       check(await view(page) === 'gate', 'first visit lands on the warnings gate');
       await page.waitForTimeout(700);
@@ -180,40 +182,47 @@ async function focusInfo(page) {
       await page.keyboard.press('Escape');
       await waitView(page, 'title');
 
-      // begin -> brief -> descend (Enter is a user gesture: real pointer lock)
+      // begin (first run) -> The Descent at once, no brief (Enter is a user gesture: real pointer lock)
+      check(await page.evaluate(() => [...document.querySelectorAll('[data-view=title] button')].filter((b) => b.textContent === 'The Descent' && !b.hidden).length) === 0, 'first run: no separate "The Descent" entry on the title yet (Begin runs it)');
       await page.evaluate(() => document.querySelector('[data-view=title] [data-primary]').focus());
       await page.keyboard.press('Enter');
-      await waitView(page, 'brief');
-      await page.waitForTimeout(600);
-      await shot(page, 'brief');
-      await page.keyboard.press('Enter');
       await waitScreen(page, 'playing');
-      check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'Descend acquired real pointer lock on the canvas');
-
-      // onboarding: the diegetic brief first, then look (no input at all: the sequence must not stall)
+      check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'first run: Begin acquired real pointer lock and started The Descent');
+      check((await state(page)).mode === 'descent' && await view(page) === null, 'first run: Begin goes straight into The Descent (no brief, no text page)');
       const teachText = () => page.evaluate(() => document.querySelector('#ui .teach.on')?.textContent || '');
-      await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; m.step(Math.max(0, 150 - m.world.tick)); });
-      await page.waitForTimeout(900);
-      check(/three relay panels.*red lights/i.test(await teachText()), `onboarding: opens with the brief ("${await teachText()}")`);
-      await shot(page, 'hud-brief');
-      // the HUD sees sim time once per frame: advance a second per frame, as a slow real frame rate would
-      const lookAt = await page.evaluate(async () => {
-        const m = window.__muzzle;
-        for (let i = 0; i < 30; i++) { m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); if (/look/i.test(document.querySelector('#ui .teach.on')?.textContent || '')) return m.world.time; }
-        return -1;
-      });
-      check(lookAt > 0 && lookAt < 20, `onboarding: then teaches looking (at ${lookAt.toFixed(1)} s, no input)`);
-      await page.waitForTimeout(900);
-      await shot(page, 'hud-onboarding');
-      // never stalls: with no input at all, "fire" comes and goes and the hint after it is reached
-      const lines = await page.evaluate(async () => {
+      await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; for (let i = 0; i < 600 && m.descent().line !== 'b1_fire'; i++) m.step(1); });
+      await page.waitForTimeout(1600);
+      check(await teachText() === 'Fire.', `The Descent opens with its first line ("${await teachText()}")`);
+      const tbox = await page.evaluate(() => { const t = document.querySelector('#ui .teach'); const r = t.getBoundingClientRect(); const cs = getComputedStyle(t); return { top: r.top / innerHeight, bottom: r.bottom / innerHeight, size: parseFloat(cs.fontSize), color: cs.color, op: +cs.opacity, obj: document.querySelector('#ui .objective.on')?.textContent || '' }; });
+      check(tbox.top > 0.74 && tbox.bottom < 0.86 && tbox.size >= 16 && tbox.op > 0.95, `the teaching line: lower third (${(100 * tbox.top).toFixed(1)}..${(100 * tbox.bottom).toFixed(1)}%), ${tbox.size}px, ${tbox.color}, fully faded in`);
+      check(tbox.obj === '', 'The Descent shows no objective line (it teaches in-world)');
+      await shot(page, 'hud-descent');
+      // pause in The Descent (first run): its own heading, no skip, no "restart night"
+      await page.evaluate(() => { window.__muzzle.stepPaused = false; document.exitPointerLock(); });
+      await waitScreen(page, 'paused');
+      const dp = await page.evaluate(() => { const v = document.querySelector('[data-view=pause]'); const vis = (t) => [...v.querySelectorAll('button')].some((b) => b.textContent === t && !b.hidden && b.offsetParent !== null); return { head: v.querySelector('h3').textContent, skip: vis('Skip The Descent'), restart: vis('Restart night') }; });
+      check(dp.head === 'The Descent' && !dp.skip && !dp.restart, `pause in The Descent (first run): "${dp.head}", no skip, no restart-night (${JSON.stringify(dp)})`);
+      await page.click('#ui [data-view=pause] [data-primary]');
+      await waitScreen(page, 'playing');
+      // the DescentBot (?bot=descent: drives The Descent only) plays it to the end; the lift goes down into Night 1
+      const t0 = Date.now();
+      const dEnd = await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; let n = 0; while (m.getState().mode === 'descent' && n < 30000) { m.step(300); n += 300; } return { mode: m.getState().mode, screen: m.getState().screen, level: m.world.level.def.id, ticks: n }; });
+      check(dEnd.mode === 'night' && dEnd.screen === 'playing' && dEnd.level === 'm1', `The Descent ends in the lift, straight into Night 1 on Sublevel 3, no title in between (${JSON.stringify(dEnd)}, ${((Date.now() - t0) / 1000).toFixed(0)} s wall)`);
+      const m1 = await page.evaluate(() => ({ meta: JSON.parse(localStorage.getItem('muzzle.meta.v1')), mem: localStorage.getItem('muzzle.memory.v1') }));
+      check(m1.meta.descents === 1 && m1.meta.nightsPlayed === 1 && m1.meta.deaths === 0 && m1.meta.wins === 0, `The Descent is recorded once and is not a night (${JSON.stringify(m1.meta)})`);
+      check(m1.mem === null, 'The Descent saved no hunter memory');
+      // Night 1: the floor-plan line first, then the relay doors; the basics are not taught twice
+      await page.evaluate(() => { const m = window.__muzzle; m.step(90); });
+      await page.waitForTimeout(1600);
+      check(/plan is on the wall.*Fire to read it.*Three relays/s.test(await teachText()), `Night 1 opens with the plan line ("${(await teachText()).replace('\n', ' / ')}")`);
+      await shot(page, 'hud-plan');
+      const n1 = await page.evaluate(async () => {
         const m = window.__muzzle, seen = [];
-        for (let i = 0; i < 40; i++) { m.teleportHunter(68.5, 36); m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); const t = document.querySelector('#ui .teach.on')?.textContent || ''; if (t && seen[seen.length - 1] !== t) seen.push(t); }
+        for (let i = 0; i < 30; i++) { m.teleportHunter(68.5, 36); m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); const t = document.querySelector('#ui .teach.on')?.textContent || ''; if (t && seen[seen.length - 1] !== t) seen.push(t); }
         return seen;
       });
-      console.log('      onboarding lines: ' + lines.join(' | '));
-      check(lines.some((l) => /every shot tells it where you are/i.test(l)) && /move/i.test(lines.join(' ')), 'onboarding: with no input, move and fire (+ "every shot tells it where you are") still show');
-      check(await page.evaluate(() => !!JSON.parse(localStorage.getItem('muzzle.meta.v1')).hints.fire), 'seen hints persisted in muzzle.meta.v1');
+      console.log('      night 1 lines: ' + n1.join(' | ').replace(/\n/g, ' / '));
+      check(n1.some((l) => /amber/i.test(l)) && !n1.some((l) => /mouse to look|W A S D|Click to fire/i.test(l)), 'Night 1: then the relay-door line; look/move/fire are not taught again');
       await page.evaluate(() => { window.__muzzle.stepPaused = false; });
 
       // HUD prompts (deterministic stepping)
@@ -373,10 +382,74 @@ async function focusInfo(page) {
       await ctx.close();
     }
 
+    // ================================================================ after The Descent: Begin -> brief -> night onboarding
+    {
+      const { ctx, page, errors } = await newPage(browser, { init: () => { if (!localStorage.getItem('muzzle.meta.v1')) localStorage.setItem('muzzle.meta.v1', JSON.stringify({ warningsAck: 1, descents: 1, hints: { plan: true } })); localStorage.setItem('muzzle.settings.v1', '{"quality":"low"}'); } });
+      await page.goto(base + '?debug=1&seed=9');
+      await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
+      await waitView(page, 'title');
+      check(await page.evaluate(() => [...document.querySelectorAll('[data-view=title] button')].some((b) => b.textContent === 'The Descent' && !b.hidden && b.offsetParent !== null)), 'once completed, The Descent is offered on the title (replay)');
+      // begin -> brief -> descend (Enter is a user gesture: real pointer lock): a player who has done The Descent
+      await page.evaluate(() => document.querySelector('[data-view=title] [data-primary]').focus());
+      await page.keyboard.press('Enter');
+      await waitView(page, 'brief');
+      await page.waitForTimeout(600);
+      await shot(page, 'brief');
+      await page.keyboard.press('Enter');
+      await waitScreen(page, 'playing');
+      check(await page.waitForFunction(() => document.pointerLockElement?.id === 'game', null, { timeout: 10000, polling: 100 }).then(() => true, () => false), 'Descend acquired real pointer lock on the canvas');
+
+      // onboarding: the diegetic brief first, then look (no input at all: the sequence must not stall)
+      const teachText = () => page.evaluate(() => document.querySelector('#ui .teach.on')?.textContent || '');
+      await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; m.step(Math.max(0, 150 - m.world.tick)); });
+      await page.waitForTimeout(900);
+      check(/three relay panels.*red lights/i.test(await teachText()), `onboarding: opens with the brief ("${await teachText()}")`);
+      await shot(page, 'hud-brief');
+      // the HUD sees sim time once per frame: advance a second per frame, as a slow real frame rate would
+      const lookAt = await page.evaluate(async () => {
+        const m = window.__muzzle;
+        for (let i = 0; i < 30; i++) { m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); if (/look/i.test(document.querySelector('#ui .teach.on')?.textContent || '')) return m.world.time; }
+        return -1;
+      });
+      check(lookAt > 0 && lookAt < 20, `onboarding: then teaches looking (at ${lookAt.toFixed(1)} s, no input)`);
+      await page.waitForTimeout(900);
+      await shot(page, 'hud-onboarding');
+      // never stalls: with no input at all, "fire" comes and goes and the hint after it is reached
+      const lines = await page.evaluate(async () => {
+        const m = window.__muzzle, seen = [];
+        for (let i = 0; i < 40; i++) { m.teleportHunter(68.5, 36); m.step(60); await new Promise((r) => requestAnimationFrame(() => r())); const t = document.querySelector('#ui .teach.on')?.textContent || ''; if (t && seen[seen.length - 1] !== t) seen.push(t); }
+        return seen;
+      });
+      console.log('      onboarding lines: ' + lines.join(' | '));
+      check(lines.some((l) => /every shot tells it where you are/i.test(l)) && /move/i.test(lines.join(' ')), 'onboarding: with no input, move and fire (+ "every shot tells it where you are") still show');
+      check(await page.evaluate(() => !!JSON.parse(localStorage.getItem('muzzle.meta.v1')).hints.fire), 'seen hints persisted in muzzle.meta.v1');
+      await page.evaluate(() => { window.__muzzle.stepPaused = false; });
+
+      // the Descent replayed from the title can be skipped from pause once it was completed
+      await page.evaluate(() => document.exitPointerLock());
+      await waitScreen(page, 'paused');
+      await page.click('[data-view=pause] .menu button:last-child'); // Quit to title
+      await waitView(page, 'title');
+      await page.evaluate(() => [...document.querySelectorAll('[data-view=title] button')].find((b) => b.textContent === 'The Descent').click());
+      await waitScreen(page, 'playing');
+      check((await state(page)).mode === 'descent', 'title "The Descent" replays the prologue');
+      await page.evaluate(() => document.exitPointerLock());
+      await waitScreen(page, 'paused');
+      const skip = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-view=pause] button')].find((x) => x.textContent === 'Skip The Descent'); return b && !b.hidden && b.offsetParent !== null; });
+      check(skip, 'pause in a replayed Descent offers "Skip The Descent"');
+      const nights0 = await page.evaluate(() => JSON.parse(localStorage.getItem('muzzle.meta.v1')).nightsPlayed || 0);
+      await page.evaluate(() => [...document.querySelectorAll('[data-view=pause] button')].find((x) => x.textContent === 'Skip The Descent').click());
+      await waitScreen(page, 'playing');
+      const sk = await page.evaluate(() => ({ s: window.__muzzle.getState(), meta: JSON.parse(localStorage.getItem('muzzle.meta.v1')) }));
+      check(sk.s.mode === 'night' && sk.meta.nightsPlayed === nights0 + 1 && sk.meta.descents === 1, `skip -> straight into a night (${sk.s.mode}, nights ${sk.meta.nightsPlayed}, descents ${sk.meta.descents})`);
+      check(errors.length === 0, `after The Descent: zero console errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+      await ctx.close();
+    }
+
     // ================================================================ pointer lock refused / unsupported
     for (const [name, init] of [
-      ['lock-denied', () => { HTMLCanvasElement.prototype.requestPointerLock = function () { const e = new DOMException('denied', 'NotAllowedError'); setTimeout(() => document.dispatchEvent(new Event('pointerlockerror'))); return Promise.reject(e); }; localStorage.setItem('muzzle.meta.v1', '{"warningsAck":1}'); localStorage.setItem('muzzle.settings.v1', '{"quality":"low"}'); }],
-      ['lock-unsupported', () => { delete Element.prototype.requestPointerLock; delete HTMLElement.prototype.requestPointerLock; localStorage.setItem('muzzle.meta.v1', '{"warningsAck":1}'); localStorage.setItem('muzzle.settings.v1', '{"quality":"low"}'); }],
+      ['lock-denied', () => { HTMLCanvasElement.prototype.requestPointerLock = function () { const e = new DOMException('denied', 'NotAllowedError'); setTimeout(() => document.dispatchEvent(new Event('pointerlockerror'))); return Promise.reject(e); }; localStorage.setItem('muzzle.meta.v1', '{"warningsAck":1,"descents":1}'); localStorage.setItem('muzzle.settings.v1', '{"quality":"low"}'); }],
+      ['lock-unsupported', () => { delete Element.prototype.requestPointerLock; delete HTMLElement.prototype.requestPointerLock; localStorage.setItem('muzzle.meta.v1', '{"warningsAck":1,"descents":1}'); localStorage.setItem('muzzle.settings.v1', '{"quality":"low"}'); }],
     ]) {
       const { ctx, page, errors } = await newPage(browser, { init });
       await page.goto(base + '?debug=1&seed=3');
@@ -424,7 +497,7 @@ async function focusInfo(page) {
     // ================================================================ storage disabled
     {
       const { ctx, page, errors } = await newPage(browser, { init: () => { Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } }); } });
-      await page.goto(base + '?debug=1&seed=11');
+      await page.goto(base + '?debug=1&seed=11&bot=descent');
       await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
       check(await view(page) === 'gate', 'no storage: gate shown');
       await page.waitForTimeout(300);
@@ -435,8 +508,10 @@ async function focusInfo(page) {
       check(/not keeping data/.test(await page.evaluate(() => document.querySelector('#ui .foot').textContent)), 'no storage: title says progress is not kept');
       await shot(page, 'title-nostorage');
       await page.click('[data-view=title] [data-primary]');
-      await page.click('[data-view=brief] [data-primary]');
       await waitScreen(page, 'playing');
+      check((await state(page)).mode === 'descent', 'no storage: Begin runs The Descent (nothing says it was done)');
+      const ns = await page.evaluate(() => { const m = window.__muzzle; m.stepPaused = true; let n = 0; while (m.getState().mode === 'descent' && n < 30000) { m.step(300); n += 300; } m.stepPaused = false; return m.getState().mode; });
+      check(ns === 'night', 'no storage: The Descent completes into the night without storage');
       await page.evaluate(() => { const m = window.__muzzle; m.pulse('fire'); });
       await page.waitForTimeout(300);
       await page.evaluate(KILL);
