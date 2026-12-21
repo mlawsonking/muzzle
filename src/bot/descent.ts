@@ -57,7 +57,14 @@ export class DescentBot implements Bot {
   private mistakeDone = false;
   private doing = 'start';
 
-  constructor(readonly mistake: DescentMistake | null = null) { this.name = mistake ? `descent:${mistake}` : 'descent'; }
+  /**
+   * @param mistake one wrong move to make (see the header), or null
+   * @param pace 'human' approximates a first-time player who follows the lines: it stops to read each new line
+   *   (2 s), walks at 70 % and pauses 1.5 s at each waypoint in the dark. Used only to estimate the length.
+   */
+  constructor(readonly mistake: DescentMistake | null = null, readonly pace: 'bot' | 'human' = 'bot') { this.name = mistake ? `descent:${mistake}` : 'descent'; }
+  private lastLine: string | null = null;
+  private readUntil = -1;
   state(): string { return this.doing; }
 
   /** call when the harness restarts a beat from its checkpoint */
@@ -167,6 +174,11 @@ export class DescentBot implements Bot {
     }
     const inp: Input = { ...NEUTRAL_INPUT };
     this.wantFire = false; this.turnTo = null;
+    if (this.pace === 'human') {
+      if (tut.line !== this.lastLine) { this.lastLine = tut.line; if (tut.line) this.readUntil = o.time + 2; }
+      // reading: stand still (unless it is coming: the charge is answered at once)
+      if (o.time < this.readUntil && !['b5_scream', 'b5_go', 'b7_board'].includes(tut.line ?? '')) return inp;
+    }
     let use = false, reload = false, fire = false;
     for (let guard = 0; guard < 4 && this.i < this.plan.length; guard++) {
       const s = this.plan[this.i]!;
@@ -175,11 +187,15 @@ export class DescentBot implements Bot {
       switch (s.k) {
         case 'go': {
           const dx = s.to.x - o.self.pos.x, dz = s.to.z - o.self.pos.z, d = Math.hypot(dx, dz);
-          if (d < 0.25) { done = true; break; }
+          if (d < 0.25) {
+            if (this.pace === 'human' && o.time - this.stepAt < 0.1) break;
+            done = true; if (this.pace === 'human' && !s.run) this.readUntil = Math.max(this.readUntil, o.time + 1.5);
+            break;
+          }
           const want = yawOf({ x: dx, z: dz });
           const e = wrapAngle(want - o.self.yaw);
           inp.yawDelta = Math.max(-0.2, Math.min(0.2, e));
-          if (Math.abs(e) < 0.6) { inp.moveZ = Math.min(1, d / 0.6 + 0.2); inp.run = !!s.run && d > 1.5; }
+          if (Math.abs(e) < 0.6) { inp.moveZ = Math.min(this.pace === 'human' && !s.run ? 0.7 : 1, d / 0.6 + 0.2); inp.run = !!s.run && d > 1.5; }
           break;
         }
         case 'face': case 'faceAt': {
@@ -239,6 +255,7 @@ export function runDescent(bot: DescentBot, opts: { seed: number; fromBeat?: num
   const beatStarts: Record<number, number> = { [opts.fromBeat ?? 1]: 0 };
   const lines: DescentLine[] = [];
   let base = 0;
+  const attempts: Record<number, number> = {};
   while (total < maxTicks) {
     const dir = descentOf(world)!;
     if (dir.done) break;
@@ -249,7 +266,8 @@ export function runDescent(bot: DescentBot, opts: { seed: number; fromBeat?: num
         base += world.time + DESCENT_FAIL_TICKS * DT;
         lines.push(...dir.shown);
         const beat = dir.beat;
-        world = createDescentWorld(opts.seed, beat);
+        attempts[beat] = (attempts[beat] ?? 1) + 1;
+        world = createDescentWorld(opts.seed, beat, attempts[beat]);
         bot.restarted(beat);
         opts.onRestore?.(world, beat);
         failTicks = -1; events = [];

@@ -102,6 +102,8 @@ export const DESCENT_MARKS = {
   farPost: { x: 31, z: 15.6 } as Vec2,
   galleryEastDoor: { x: 24, z: 15.3 } as Vec2,
   longTop: { x: 5.3, z: 17.6 } as Vec2,
+  /** beat 5: it waits here, at the end of the gallery behind the player, before it screams */
+  longPost: { x: 5.4, z: 15.3 } as Vec2,
   longRelayDoorOut: { x: 5.6, z: 33 } as Vec2,
   longLobbyDoorOut: { x: 5.3, z: 35.9 } as Vec2,
   liftDoorOut: { x: 3.7, z: 44.5 } as Vec2,

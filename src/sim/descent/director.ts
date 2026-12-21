@@ -88,7 +88,15 @@ export class DescentDirector implements WorldScript {
   private passX = 0;
   private arriveBy = 0;
 
-  constructor(beat: number) { this.beat = Math.max(1, Math.min(DESCENT_BEATS, Math.floor(beat) || 1)); }
+  /**
+   * @param attempt 1 the first time a beat is played; 2+ after a fail. Retries are gentler where timing, not a rule,
+   *   is what beat the player (beat 5: slower charge, longer stagger, slower pursuit; beat 7: a little more time).
+   */
+  constructor(beat: number, readonly attempt = 1) { this.beat = Math.max(1, Math.min(DESCENT_BEATS, Math.floor(beat) || 1)); }
+  /** beat 5's timing for this attempt */
+  private get b5(): { charge: number; stagger: number; pursue: number } {
+    return this.attempt >= 2 ? { charge: 3.0, stagger: 3.4, pursue: 1.3 } : { charge: 3.6, stagger: 3.0, pursue: 1.6 };
+  }
 
   status(): DescentStatus {
     return { beat: this.beat, name: BEAT_NAMES[this.beat] ?? '', sub: this.sub, line: this.line, lineAt: this.lineAt, fail: this.fail, done: this.done };
@@ -160,7 +168,8 @@ export class DescentDirector implements WorldScript {
     if (this.beat === 3) { this.say(w, 'b3_fire'); this.sub = 'fire'; b.command({ kind: 'hold', posture: 'upright', face: { x: 30, z: 12.5 } }, w.time); }
     if (this.beat === 5) {
       this.sub = 'stalk';
-      b.command({ kind: 'walk', to: [{ x: 23.2, z: 15.3 }, { x: 6, z: 15.3 }, M.longTop, { x: 5.3, z: 20 }], speed: 2.2, stepDb: -6, posture: 'low', mode: 'investigate', then: 'hold' }, w.time);
+      // it follows them, quietly, to the end of the gallery behind them, and waits there until they are well down the walk
+      b.command({ kind: 'walk', to: [{ x: 23.2, z: 15.3 }, M.longPost], speed: 2.2, stepDb: -6, posture: 'low', mode: 'investigate', then: 'hold', face: { x: 5.3, z: 30 } }, w.time);
     }
     if (this.beat === 6) { this.say(w, 'b6_hold'); this.sub = 'hold'; }
     if (this.beat === 7) { this.say(w, null); this.sub = 'find'; }
@@ -344,20 +353,24 @@ export class DescentDirector implements WorldScript {
       case 'stalk': {
         const d = dist(p.pos, h.pos);
         const los = w.level.collision.lineOfSight(h.pos, p.pos);
-        const inLong = h.roomId === 'sl2_long' || (h.roomId === 'sl2_gallery' && h.pos.x < 8);
-        if (los && (inLong || d < 10)) {
+        // it screams once it waits behind them and they are well down the walk (a fixed, fair distance every time),
+        // or if they turn back into it
+        if ((b.arrived && p.pos.z >= 26.5) || (los && d < 9)) {
           this.say(w, 'b5_scream');
           b.hits = 0; b.committed = false; b.staggerable = true;
-          b.command({ kind: 'charge', speed: 4.6, windup: 0.9, strike: true }, t);
+          b.staggerTime = this.b5.stagger;
+          b.command({ kind: 'charge', speed: this.b5.charge, windup: 0.9, strike: true }, t);
           this.unlock(w, 'sd_long_relay');
           this.sub = 'charge'; this.mark = t;
         }
         return;
       }
       case 'charge':
+        // the lesson is "shoot it": a shot that passes within a body's width of it while it charges counts as a hit
+        for (const e of events) if (e.type === 'shot' && !e.shot.hunterId && b.hits === 0 && nearMiss(e.shot, h.pos)) { b.forceHit(e.shot, t, h); events.push({ type: 'hunter-hit', tick: w.tick, hunterId: h.id, point: { x: h.pos.x, y: 1.4, z: h.pos.z } }); }
         if (b.hits >= 1) {
           this.say(w, 'b5_go');
-          b.command({ kind: 'pursue', speed: 2.0, strike: true }, t);
+          b.command({ kind: 'pursue', speed: this.b5.pursue, strike: true }, t);
           this.sub = 'pursue';
         }
         return;
@@ -373,7 +386,7 @@ export class DescentDirector implements WorldScript {
         return;
       }
       case 'atdoor':
-        if (relayDoor.open) { b.command({ kind: 'pursue', speed: 2.0, strike: true }, t); this.sub = 'pursue'; return; }
+        if (relayDoor.open) { b.command({ kind: 'pursue', speed: this.b5.pursue, strike: true }, t); this.sub = 'pursue'; return; }
         if (b.arrived && b.order.kind === 'walk') { b.command({ kind: 'hold', posture: 'listening', face: { x: 8, z: 33 } }, t); this.mark2 = t; }
         if (this.mark2 >= 0 && t - this.mark2 >= 4) {
           b.command({ kind: 'walk', to: [M.longTop, { x: 6, z: 15.3 }, M.farPost], speed: 1.4, stepDb: -4, posture: 'upright', then: 'idle' }, t);
@@ -424,7 +437,7 @@ export class DescentDirector implements WorldScript {
         if (called) {
           this.say(w, null);
           this.unlock(w, 'sd_long_lobby');
-          this.arriveBy = t + def.lift.travelTime + 0.9;
+          this.arriveBy = t + def.lift.travelTime + (this.attempt >= 2 ? 2.2 : 0.9);
           b.command({ kind: 'walk', to: [{ x: 23, z: 15.3 }, { x: 6, z: 15.3 }, M.longTop, M.longLobbyDoorOut], speed: 3.6, arriveBy: this.arriveBy, stepDb: 0, posture: 'upright', clickEvery: 2.8, then: 'hold', face: M.liftDoorOut }, t);
           this.sub = 'wait';
         }
@@ -463,13 +476,23 @@ export class DescentDirector implements WorldScript {
 }
 
 /** Create the Descent's world at the start of `beat` (1 = from the beginning): the checkpoint mechanism. */
-export function createDescentWorld(seed: number, beat = 1): World {
+export function createDescentWorld(seed: number, beat = 1, attempt = 1): World {
   const brain = new TutorialBrain();
   const world = createWorld({ seed, level: LEVEL_DESCENT, brain, mode: 'descent' });
-  const dir = new DescentDirector(beat);
+  const dir = new DescentDirector(beat, attempt);
   world.script = dir;
   dir.setup(world);
   return world;
+}
+
+/** a shot whose line passes within 0.8 m of the hunter's centre, in front of the muzzle (horizontal plane) */
+function nearMiss(shot: { origin: { x: number; z: number }; dir: { x: number; z: number } }, hp: Vec2): boolean {
+  const L = Math.hypot(shot.dir.x, shot.dir.z) || 1;
+  const dx = shot.dir.x / L, dz = shot.dir.z / L;
+  const rx = hp.x - shot.origin.x, rz = hp.z - shot.origin.z;
+  const along = rx * dx + rz * dz;
+  if (along < 0.3) return false;
+  return Math.abs(rx * dz - rz * dx) <= 0.8;
 }
 
 /** The Descent's director of a world, or null on a night. */

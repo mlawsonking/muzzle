@@ -11,7 +11,7 @@
  */
 import { DT } from '../constants';
 import { dist, norm, wrapAngle, yawOf } from '../math';
-import type { HunterBrain, HunterContext, HunterMode, HunterPosture, JsonValue, PerceivedSound, ShotInfo, Vec2 } from '../types';
+import type { HunterBrain, HunterContext, HunterMode, HunterPosture, HunterState, JsonValue, PerceivedSound, ShotInfo, Vec2 } from '../types';
 
 export type TutorialOrder =
   /** asleep: dormant, still, silent (presence never sounds) */
@@ -48,6 +48,8 @@ export class TutorialBrain implements HunterBrain {
   struckAt = -1e9;
   /** whether hits stagger it at all under the current order (the director sets it) */
   staggerable = true;
+  /** length of the first stagger (s); the second is TUTORIAL_STAGGER[1] */
+  staggerTime: number = TUTORIAL_STAGGER[0];
   private path: Vec2[] = [];
   private pathFor: TutorialOrder | null = null;
   private nextClick = 0;
@@ -99,9 +101,15 @@ export class TutorialBrain implements HunterBrain {
       ctx.cue?.('commit');
       return;
     }
-    this.staggerUntil = now + TUTORIAL_STAGGER[this.hits - 1]!;
+    this.staggerUntil = now + (this.hits === 1 ? this.staggerTime : TUTORIAL_STAGGER[this.hits - 1]!);
     this.attackUntil = -1;
     h.staggerDir = norm({ x: shot.dir.x, z: shot.dir.z });
+  }
+
+  /** the director counts a near miss as a hit (beat 5's lesson is "shoot it"); same effect as being hit */
+  forceHit(shot: ShotInfo, now: number, h: HunterState): void {
+    const ctxLike = { hunter: h, time: now } as unknown as HunterContext;
+    this.onShotHit(shot, ctxLike);
   }
 
   step(ctx: HunterContext, dt: number): void {

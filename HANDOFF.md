@@ -27,7 +27,7 @@ offline audio analysis, bots). See "Unverified" below; be honest with him about 
 npm ci
 npm run dev            # play locally
 npm run build          # typecheck + dist/ (static, relative base, ~960 kB without maps)
-npm test               # vitest, 95 tests
+npm test               # vitest, 149 tests
 npm run sim -- --runs 60 --bot cautious [--nights 10]   # headless bot stats
 node scripts/playtest.cjs      # bot drives the live game in headless Chromium
 node scripts/shots.cjs         # screenshot sets into docs/screens/
@@ -138,9 +138,30 @@ to be worked WITH on changes (propose and discuss; do not just run with a remark
   plus: hunter audible (own mix bus, constant presence that goes silent only when it listens, new
   shriek/strike), relay arc and relay-room markings, creature readability, a "it, ten metres away" volume test.
 - Agreed direction: constant audible presence with a distance gradient; silence = it is listening.
-- Open, waiting on him: a playable tutorial descent (outline proposed: flash/memory, listen behind a grate,
-  noise and quiet, hold still as it passes, shriek/stagger/door, one relay, lift down). Not started.
+- Built (this branch): The Descent, the playable tutorial (see the section below). Not yet played by him.
 - Known gaps on the trial: `night` dynamic range puts the hunter level with the gunshot; hunter hard to
   read at 8 m+ in dark corridors; direction signs missing along routes to relays B and C; quiet novice bot
   still dies at ~2m30s; nothing verified on a real GPU beyond his own play.
 - Merge `tune/next` to main only when he says the trial is the better game.
+
+## The Descent (playable tutorial, branch `tune/next`)
+
+Why: his words after several nights, "i don't have any idea what i'm doing at the beginning", and he never noticed the
+old hint lines. What: a ~3 minute scripted prologue on its own small floor (Sublevel 2, a 9-room service annex) that
+ends with the lift going down into Night 1 on M1. It runs on Begin until completed once (also for existing saves), then
+the title offers "The Descent" (replay) and pause offers "Skip The Descent". Nobody dies for good: a failed beat fades
+to black with one line and restarts that beat from a checkpoint. Seven beats, one rule each (light; hearing it behind
+bars; it hears you; letting it pass; the scream and the stagger; the relay; the lift). Night 1 then opens with "The plan
+is on the wall. Fire to read it. Three relays, then the lift." Teaching lines (Descent and night coach) were made
+readable: 77.5 % height, ~21 px at 1080p, warm off-white with a soft dark halo.
+- Code: `src/sim/level/descent.ts` (level), `src/sim/descent/director.ts` (beats, checkpoints), `src/sim/hunter/tutorial.ts`
+  (scripted TutorialBrain, never the Auditor: memory and fairness untouched), `src/ui/descent-lines.ts` (all the words),
+  `src/game/game.ts` (mode, fades, transition), `src/bot/descent.ts` (DescentBot + wrong-move variants). Barred openings
+  are a general level feature (`DoorwayDef.barred`). Contract details: ARCHITECTURE.md "The Descent".
+- Jump to a beat: `?debug=1&autostart=1&mode=descent&beat=N` (add `&bot=descent` to watch the bot play it).
+- Verify: `npx vitest run tests/descent.test.ts tests/descent-meta.test.ts`; `npx tsx scripts/descent.ts [--mistake m]`;
+  `node scripts/descent-shots.cjs` (live, docs/screens/descent-*.png, ~30 min in software GL);
+  `node scripts/audio-render.cjs descent-bars descent-passby` (overwrites docs/audio/report.json with only those scenes:
+  restore it with git or run the full set).
+- Unverified: a human playing it. Whether the pass-by and the charge frighten, whether 3-4 minutes feels right, whether
+  the lines are read in time, whether 'f_' fail lines feel fair.

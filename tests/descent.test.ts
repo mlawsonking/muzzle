@@ -47,6 +47,13 @@ describe('The Descent: the reference run', () => {
     expect(d.locked).toBe(true);
     expect(w.hunters[0]!.pos.x).toBeGreaterThan(3);
   });
+  it('a human-paced player (stops to read each line, walks slower, pauses in the dark) finishes in 3-4 minutes without a fail', () => {
+    const h = runDescent(new DescentBot(null, 'human'), { seed: SEED });
+    expect(h.outcome).toBe('done');
+    expect(h.fails).toEqual([]);
+    expect(h.time).toBeGreaterThan(170);
+    expect(h.time).toBeLessThan(260);
+  });
   it('every checkpoint can be played from: the bot completes the rest from each beat', () => {
     for (let beat = 2; beat <= DESCENT_BEATS; beat++) {
       const r = runDescent(new DescentBot(), { seed: SEED, fromBeat: beat });
@@ -74,7 +81,7 @@ describe('The Descent: wrong moves fail the beat, the checkpoint restores it, no
       // the restored world is exactly the checkpoint: same state as a fresh world created at that beat
       expect(restores).toHaveLength(1);
       expect(restores[0]!.beat).toBe(beat);
-      expect(restores[0]!.hash).toBe(hashWorld(createDescentWorld(SEED, beat)));
+      expect(restores[0]!.hash).toBe(hashWorld(createDescentWorld(SEED, beat, 2)));
     });
   }
   it('a strike in the Descent is never permanent: the run goes on to the end', () => {

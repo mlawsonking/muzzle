@@ -70,6 +70,8 @@ export class Game {
   private descentBeat = 1;
   /** The Descent: ticks since a fail (fade + line, then the checkpoint) or since the lift doors closed (then Night 1) */
   private descentWait = -1;
+  /** The Descent: attempts per beat in this run (a retry is gentler where timing beat the player) */
+  private descentAttempts: Record<number, number> = {};
   /** completed Descents in this page load (debug / tests) */
   descentsThisSession = 0;
   private descentDriver: { act(world: World, lastEvents: SimEvent[]): Input; restarted(beat: number): void } | null = null;
@@ -157,7 +159,7 @@ export class Game {
   private newWorld(): void {
     if (this.mode === 'descent') {
       // The Descent never loads or touches the hunter's memory (its hunter is a scripted TutorialBrain)
-      this.world = createDescentWorld(this.seed, this.descentBeat);
+      this.world = createDescentWorld(this.seed, this.descentBeat, this.descentAttempts[this.descentBeat] ?? 1);
       this.descentWait = -1;
       if (this.opts.debug && this.opts.descentDriver && !this.descentDriver) this.descentDriver = this.opts.descentDriver();
     } else {
@@ -193,6 +195,7 @@ export class Game {
     if (this.screen !== 'title') return;
     this.mode = 'descent';
     this.descentBeat = beat;
+    this.descentAttempts = {};
     this.descentDriver = null;
     this.newWorld();
     this.ui.notify?.({ kind: 'curtain', on: false });
@@ -235,6 +238,7 @@ export class Game {
       }
       if (++this.descentWait >= DESCENT_FAIL_TICKS) {
         this.descentBeat = dir.beat;
+        this.descentAttempts[dir.beat] = (this.descentAttempts[dir.beat] ?? 1) + 1;
         this.newWorld();
         this.descentDriver?.restarted(dir.beat);
         this.ui.notify?.({ kind: 'curtain', on: false });

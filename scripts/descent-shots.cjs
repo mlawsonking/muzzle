@@ -66,7 +66,7 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
   const shot = async (page, file, note) => { await frames(page, 2); await page.screenshot({ path: path.join(OUT, file) }); console.log(`  ${file}  ${note ?? ''}`); };
   const status = (page) => page.evaluate(() => { const m = window.__muzzle; const d = m.descent(); const s = m.getState(); return { d, s }; });
   /** step `chunk` ticks at a time until pred(status) (checked in the page), at most maxTicks */
-  const until = async (page, predSrc, { chunk = 6, maxTicks = 60 * 120, log = true } = {}) => {
+  const until = async (page, predSrc, { chunk = 20, maxTicks = 60 * 120, log = true } = {}) => {
     let last = '';
     for (let n = 0; n < maxTicks; n += chunk) {
       const st = await page.evaluate(({ chunk, predSrc }) => {
@@ -99,7 +99,7 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     // 1 LIGHT
     await until(page, "d && d.line === 'b1_fire'");
     await settle(page); await shot(page, 'descent-1-fire-dark.png', 'beat 1: "Fire." over a black frame');
-    await until(page, "d && d.line === 'b1_light'", { chunk: 1 });
+    await until(page, "d && d.line === 'b1_light'", { chunk: 20 });
     await shot(page, 'descent-1-light-flash.png', 'beat 1: the bot\'s first shot (flash frame), the line fading in');
     await settle(page, 1300);
     await flashFrame(page, 'descent-1-light-flash2.png', 'beat 1: "That is all the light..." over a flash frame');
@@ -109,14 +109,14 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     let st = await until(page, "d && d.beat === 2 && d.line === 'b2_it'");
     timeline.push(['2', st.s.time]);
     await settle(page); await shot(page, 'descent-2-it-dark.png', 'beat 2: "That sound is it." dark');
-    st = await until(page, "d && (d.beat !== 2 || (s.hunter && Math.abs(s.hunter.x - s.player.x) < 3))", { chunk: 1, maxTicks: 1500 });
+    st = await until(page, "d && (d.beat !== 2 || (s.hunter && Math.abs(s.hunter.x - s.player.x) < 3))", { chunk: 20, maxTicks: 1500 });
     if (st.d.beat === 2) await flashFrame(page, 'descent-2-it-flash.png', 'beat 2: flash toward it, through the bars');
     else console.log('  (beat 2 ended before it came abreast: no flash frame)');
     // 3 IT HEARS YOU
     st = await until(page, "d && d.beat === 3 && d.line === 'b3_fire'");
     timeline.push(['3', st.s.time]);
     await settle(page); await shot(page, 'descent-3-fire-dark.png', 'beat 3: "Fire once." dark');
-    await until(page, "d && d.sub === 'atbars'", { chunk: 1 });
+    await until(page, "d && d.sub === 'atbars'", { chunk: 20 });
     await page.evaluate(() => window.__muzzle.step(20)); await settle(page, 900);
     await flashFrame(page, 'descent-3-bars-flash.png', 'beat 3: it, at the bars, in the flash; "Every shot..."');
     await until(page, "d && d.line === 'b3_silent'");
@@ -125,43 +125,43 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     st = await until(page, "d && d.beat === 4 && d.line === 'b4_wall'");
     timeline.push(['4', st.s.time]);
     await settle(page); await shot(page, 'descent-4-wall-dark.png', 'beat 4: "Against the wall." dark');
-    await until(page, "d && d.sub === 'pause'", { chunk: 6 });
+    await until(page, "d && d.sub === 'pause'", { chunk: 20 });
     await page.evaluate(() => window.__muzzle.step(60)); await settle(page, 600);
     await shot(page, 'descent-4-passby-dark.png', 'beat 4: it is beside you (dark: you only hear it)');
     // 5 THE SCREAM
-    st = await until(page, "d && d.beat === 5", { chunk: 12 });
+    st = await until(page, "d && d.beat === 5", { chunk: 20 });
     timeline.push(['5', st.s.time]);
-    await until(page, "d && d.line === 'b5_scream'", { chunk: 2 });
+    await until(page, "d && d.line === 'b5_scream'", { chunk: 20 });
     await settle(page, 1200); await shot(page, 'descent-5-scream-dark.png', 'beat 5: the scream, line over black');
-    await until(page, "ev && ev.some((e) => e.type === 'shot')", { chunk: 1 });
+    await until(page, "ev && ev.some((e) => e.type === 'shot')", { chunk: 20 });
     await shot(page, 'descent-5-charge-flash.png', 'beat 5: the charge, in the bot\'s shot');
-    await until(page, "d && d.line === 'b5_go'", { chunk: 1 });
+    await until(page, "d && d.line === 'b5_go'", { chunk: 20 });
     await settle(page, 1200); await shot(page, 'descent-5-go-dark.png', 'beat 5: "It cannot be killed..." dark');
     await until(page, "d && d.line === 'b5_door'");
     await settle(page); await shot(page, 'descent-5-door-dark.png', 'beat 5: "E closes a door." dark');
     // 6 THE RELAY
-    st = await until(page, "d && d.beat === 6", { chunk: 12 });
+    st = await until(page, "d && d.beat === 6", { chunk: 20 });
     timeline.push(['6', st.s.time]);
     await settle(page); await flashFrame(page, 'descent-6-hold-flash.png', 'beat 6: "Hold E." flash');
-    await until(page, "ev && ev.some((e) => e.type === 'relay')", { chunk: 1 });
-    await until(page, "d && d.line === 'b6_loud'", { chunk: 1 });
+    await until(page, "ev && ev.some((e) => e.type === 'relay')", { chunk: 20 });
+    await until(page, "d && d.line === 'b6_loud'", { chunk: 20 });
     await page.evaluate(() => window.__muzzle.step(2));
     await shot(page, 'descent-6-relay-arc.png', 'beat 6: the relay arc');
     await settle(page, 1300); await shot(page, 'descent-6-loud-dark.png', 'beat 6: "Three of these..." dark');
     // 7 THE LIFT
-    st = await until(page, "d && d.beat === 7 && d.line === 'b7_white'", { chunk: 12 });
+    st = await until(page, "d && d.beat === 7 && d.line === 'b7_white'", { chunk: 20 });
     timeline.push(['7', st.s.time]);
     await settle(page); await shot(page, 'descent-7-white-dark.png', 'beat 7: "White marks the lift." dark');
-    await until(page, "d && d.line === 'b7_board'", { chunk: 12 });
+    await until(page, "d && d.line === 'b7_board'", { chunk: 20 });
     await settle(page, 1200); await shot(page, 'descent-7-board-dark.png', 'beat 7: "Get in."');
-    await until(page, "d && d.sub === 'closing'", { chunk: 1 });
+    await until(page, "d && d.sub === 'closing'", { chunk: 20 });
     await page.evaluate(() => window.__muzzle.step(18));
     await flashFrame(page, 'descent-7-doors-flash.png', 'beat 7: the doors closing on it, flash');
-    st = await until(page, "d && d.done", { chunk: 6 });
+    st = await until(page, "d && d.done", { chunk: 20 });
     timeline.push(['done', st.s.time]);
     await settle(page, 1400); await shot(page, 'descent-7-down-black.png', 'the lift goes down (black)');
     // NIGHT 1
-    st = await until(page, "s.mode === 'night'", { chunk: 12, log: false });
+    st = await until(page, "s.mode === 'night'", { chunk: 20, log: false });
     const meta = await page.evaluate(() => JSON.parse(localStorage.getItem('muzzle.meta.v1')));
     const mem = await page.evaluate(() => localStorage.getItem('muzzle.memory.v1'));
     const nightInfo = await page.evaluate(() => { const w = window.__muzzle.world; return { level: w.level.def.id, mode: w.mode, brain: w.brains[0].name, nights: JSON.parse(JSON.stringify(w.brains[0].serialize())).nights, player: w.player.pos, hunter: w.hunters[0].pos }; });
@@ -179,20 +179,40 @@ const VETERAN = { v: 1, brain: 'auditor', nights: 3, rooms: { spine: 4.2, lobby:
     // ------------------------------------------------------------------ the pass-by, in a flash (a mistake), and the fail fade
     if (!args.includes('--no-passby')) {
       const p2 = await open('&beat=4');
-      await until(p2, "d && d.sub === 'pause'", { chunk: 6 });
+      await until(p2, "d && d.sub === 'pause'", { chunk: 20 });
       const dd = await p2.evaluate(() => { const w = window.__muzzle.world; return Math.hypot(w.hunters[0].pos.x - w.player.pos.x, w.hunters[0].pos.z - w.player.pos.z); });
       await p2.evaluate(() => window.__muzzle.step(30)); await settle(p2, 300);
       await flashFrame(p2, 'descent-4-passby-flash.png', `beat 4: closest approach (${dd.toFixed(2)} m), the panicked shot`);
       await p2.evaluate(() => window.__muzzle.step(8));
       await shot(p2, 'descent-4-heard.png', 'beat 4: it turns on you');
-      await until(p2, "d && d.curtain", { chunk: 2, maxTicks: 600 });
+      await until(p2, "d && d.curtain", { chunk: 20, maxTicks: 600 });
       await p2.evaluate(() => window.__muzzle.step(60)); await settle(p2, 2600);
       await shot(p2, 'descent-4-fail-curtain.png', 'beat 4 fail: "It heard you." on black');
-      await until(p2, "d && !d.fail && d.beat === 4", { chunk: 12, maxTicks: 600 });
+      await until(p2, "d && !d.fail && d.beat === 4", { chunk: 20, maxTicks: 600 });
       await settle(p2, 1500);
       const back = await p2.evaluate(() => window.__muzzle.getState());
       console.log(`  restored: beat 4 checkpoint, player (${back.player.x.toFixed(1)}, ${back.player.z.toFixed(1)}) time ${back.time.toFixed(2)}`);
       await p2.close();
+    }
+    // ------------------------------------------------------------------ the charge, close: a player who waits before firing
+    if (!args.includes('--no-charge')) {
+      // the correct bot fires at once; for this frame the player (the no-shoot bot) holds fire until it is close
+      const p4 = await (async () => {
+        const page = await browser.newPage({ viewport: VIEW });
+        page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/AudioContext|toNonIndexed|GPU stall|swiftshader|WebGL-|Automatic fallback|useProgram/i.test(m.text())) errors.push(m.type() + ': ' + m.text()); });
+        page.on('pageerror', (e) => errors.push(String(e)));
+        await page.goto(`http://127.0.0.1:${port}/?debug=1&autostart=1&paused=1&seed=7&quality=${quality}&mode=descent&beat=5&bot=descent:no-shoot`);
+        await page.waitForFunction(() => window.__muzzle && window.__muzzle.ready, null, { timeout: 60000 });
+        await page.evaluate(() => { window.__muzzle.stepPaused = true; });
+        await page.addStyleTag({ content: 'body > div[style*="monospace"] { display: none !important; }' });
+        await page.waitForTimeout(2000);
+        return page;
+      })();
+      await until(p4, "d && d.line === 'b5_scream'", { chunk: 20 });
+      const near = await until(p4, "s.hunter && s.hunter.mode === 'charge' && Math.hypot(s.hunter.x - s.player.x, s.hunter.z - s.player.z) < 4.5", { chunk: 20, maxTicks: 600 });
+      await p4.evaluate(() => { const m = window.__muzzle; const w = m.world, h = w.hunters[0]; m.look(Math.atan2(-(h.pos.x - w.player.pos.x), -(h.pos.z - w.player.pos.z)), 0.05); });
+      await flashFrame(p4, 'descent-5-charge-close-flash.png', `beat 5: the charge at ${Math.hypot(near.s.hunter.x - near.s.player.x, near.s.hunter.z - near.s.player.z).toFixed(1)} m (a player who held fire)`);
+      await p4.close();
     }
   } catch (e) {
     console.error('FAILED:', e.message);
