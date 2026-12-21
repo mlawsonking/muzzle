@@ -34,6 +34,8 @@ export interface BotObservation {
   nearbyDoors: { doorwayId: string; index: number; open: boolean; locked: boolean; mid: Vec2 }[];
   /** non-null only on a tick where the bot fired: hunters revealed by the flash */
   flash: { hunters: { pos: Vec2; distance: number }[] } | null;
+  /** the Descent only: what is on the player's screen (the teaching line) and where they are in it; absent on nights */
+  tutorial?: { beat: number; line: string | null; fail: string | null } | null;
 }
 
 export interface Bot {

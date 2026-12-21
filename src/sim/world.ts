@@ -8,7 +8,7 @@ import { closestOnSegment, dist, norm, rectContains, wrapAngle, yawOf } from './
 import { createPlayer, updateInteraction, updatePlayerMovement } from './player';
 import { mixSeed, nextRandom } from './rng';
 import { emitSound, propagate, syncDoors } from './sound';
-import type { HunterBrain, HunterContext, HunterMode, HunterState, Input, JsonValue, LevelDef, SimEvent, Vec2, World } from './types';
+import type { HunterBrain, HunterContext, HunterMode, HunterState, Input, JsonValue, LevelDef, SimEvent, Vec2, World, WorldMode } from './types';
 import { killPlayer, objectiveEvent, resolveBodyContact, setDoor } from './world-actions';
 
 export interface WorldOptions {
@@ -19,6 +19,8 @@ export interface WorldOptions {
   brain?: HunterBrain | BrainFactory;
   /** learned hunter memory previously returned by brain.serialize() */
   memory?: JsonValue | null;
+  /** 'night' (default) or 'descent' (the prologue: no automatic win on boarding; its director ends it) */
+  mode?: WorldMode;
 }
 
 const levelCache = new Map<LevelDef, Level>();
@@ -41,6 +43,7 @@ export function createWorld(opts: WorldOptions): World {
   if (opts.memory !== undefined && opts.memory !== null) for (const b of brains) b.deserialize(opts.memory);
   const world: World = {
     seed: opts.seed,
+    mode: opts.mode ?? 'night',
     tick: 0,
     time: 0,
     phase: 'playing',
@@ -89,7 +92,8 @@ function makeContext(world: World, h: HunterState, events: SimEvent[]): HunterCo
     strike: () => {
       const ev = emitSound(world, 'hunter-strike', { x: h.pos.x, y: 1.4, z: h.pos.z }, 'hunter', h.id);
       events.push({ type: 'sound', tick: world.tick, sound: ev });
-      if (world.phase === 'playing' && world.player.alive && dist(world.player.pos, h.pos) <= STRIKE_REACH) {
+      // a strike never reaches through bars (no M1 doorway is barred: nights are unchanged)
+      if (world.phase === 'playing' && world.player.alive && dist(world.player.pos, h.pos) <= STRIKE_REACH && !level.collision.crossesBars(h.pos, world.player.pos)) {
         killPlayer(world, h.id, events);
         return true;
       }
@@ -254,8 +258,11 @@ export function step(world: World, input: Input): SimEvent[] {
     } else h.modeTime += DT;
   });
 
-  // ---- win
-  if (world.phase === 'playing' && lift.phase === 'open') {
+  // ---- script (the Descent's director): deterministic, after every other system
+  if (world.script) world.script.step(world, events);
+
+  // ---- win (the Descent's director ends its own world)
+  if (world.phase === 'playing' && lift.phase === 'open' && world.mode !== 'descent') {
     const car = world.level.rooms[world.level.roomIndex[liftDef.carRoomId]!]!.rect;
     if (rectContains(car, p.pos, p.radius - 0.05)) {
       world.phase = 'won';

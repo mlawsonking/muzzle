@@ -66,6 +66,12 @@ export interface DoorwayDef {
   height?: number;
   /** Present if the doorway has a physical door. Absent = open arch. */
   door?: { initiallyOpen: boolean; locked?: boolean; heavy?: boolean };
+  /**
+   * A barred opening (a grille of vertical bars, floor to `height`): sound, light, line of sight and bullets pass
+   * (the gaps are wider than a round); bodies do not, and a strike does not reach through it. Never has a door,
+   * never carries an egress marker, never a route for navigation. Additive: absent = an ordinary doorway.
+   */
+  barred?: boolean;
 }
 
 export type PropKind = 'pillar' | 'locker' | 'desk' | 'tank' | 'crate' | 'shelf';
@@ -123,7 +129,7 @@ export interface Lintel { doorwayId: string; roomId: string; a: Vec2; b: Vec2; n
 export interface FloorRect { roomId: string; rect: Rect; y: number; material: FloorMaterial }
 export interface CeilingRect { roomId: string; rect: Rect; y: number }
 /** Door opening, jamb to jamb. `normal` points from room a to room b. */
-export interface DoorFrame { doorwayId: string; index: number; a: Vec2; b: Vec2; normal: Vec2; height: number; hasDoor: boolean }
+export interface DoorFrame { doorwayId: string; index: number; a: Vec2; b: Vec2; normal: Vec2; height: number; hasDoor: boolean; /** a barred opening (DoorwayDef.barred) */ barred?: boolean }
 
 export interface RaycastHit {
   /** distance along the (normalised, horizontal) ray */
@@ -424,8 +430,24 @@ export interface RelayState { id: string; thrown: boolean; progress: number; thr
 export type LiftPhase = 'unpowered' | 'ready' | 'moving' | 'open';
 export interface LiftState { phase: LiftPhase; /** seconds until arrival while moving */ eta: number; calledAt: number; machineryTimer: number }
 
+/** 'night' = a normal night on a station floor; 'descent' = the scripted prologue (src/sim/descent/). */
+export type WorldMode = 'night' | 'descent';
+
+/**
+ * A deterministic script attached to a world (the Descent's director). The world calls it at the end of every
+ * step (after the hunters, before the win check) with that tick's events; it may mutate the world like any sim system.
+ */
+export interface WorldScript {
+  readonly kind: string;
+  step(world: World, events: SimEvent[]): void;
+}
+
 export interface World {
   seed: number;
+  /** 'night' unless created with mode 'descent' (additive) */
+  mode: WorldMode;
+  /** the Descent's director (absent on nights) */
+  script?: WorldScript;
   tick: number;
   /** seconds = tick / 60 */
   time: number;

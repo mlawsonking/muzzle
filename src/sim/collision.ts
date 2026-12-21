@@ -27,36 +27,44 @@ export class CollisionWorld {
   readonly doors: (Seg | null)[];
   /** 1 = this door currently blocks (closed) */
   readonly doorClosed: Uint8Array;
+  /** barred openings: block bodies (movement, overlap, crossing) but not rays (sight, sound, bullets) */
+  readonly bars: Seg[];
   readonly bounds: Rect;
   private readonly cols: number;
   private readonly rows: number;
   private readonly cellWalls: number[][];
   private readonly cellProps: number[][];
   private readonly cellDoors: number[][];
+  private readonly cellBars: number[][];
   private stamp = 1;
   private readonly wallStamp: Uint32Array;
   private readonly propStamp: Uint32Array;
   private readonly doorStamp: Uint32Array;
+  private readonly barStamp: Uint32Array;
 
-  constructor(bounds: Rect, walls: Seg[], props: { rect: Rect; height: number }[], doors: (Seg | null)[]) {
+  constructor(bounds: Rect, walls: Seg[], props: { rect: Rect; height: number }[], doors: (Seg | null)[], bars: Seg[] = []) {
     this.bounds = bounds;
     this.walls = walls;
     this.props = props.map((p) => p.rect);
     this.propHeights = props.map((p) => p.height);
     this.doors = doors;
     this.doorClosed = new Uint8Array(doors.length);
+    this.bars = bars;
     this.cols = Math.ceil((bounds.x1 - bounds.x0) / CELL) + 1;
     this.rows = Math.ceil((bounds.z1 - bounds.z0) / CELL) + 1;
     const n = this.cols * this.rows;
     this.cellWalls = Array.from({ length: n }, () => []);
     this.cellProps = Array.from({ length: n }, () => []);
     this.cellDoors = Array.from({ length: n }, () => []);
+    this.cellBars = Array.from({ length: n }, () => []);
     walls.forEach((s, i) => this.insertRect(this.cellWalls, segBox(s), i));
     this.props.forEach((r, i) => this.insertRect(this.cellProps, r, i));
     doors.forEach((s, i) => { if (s) this.insertRect(this.cellDoors, segBox(s), i); });
+    bars.forEach((s, i) => this.insertRect(this.cellBars, segBox(s), i));
     this.wallStamp = new Uint32Array(walls.length);
     this.propStamp = new Uint32Array(this.props.length);
     this.doorStamp = new Uint32Array(doors.length);
+    this.barStamp = new Uint32Array(bars.length);
   }
 
   private cx(x: number): number { return Math.max(0, Math.min(this.cols - 1, Math.floor((x - this.bounds.x0) / CELL))); }
@@ -68,8 +76,8 @@ export class CollisionWorld {
   }
 
   /** Visit candidate wall/prop/door indices overlapping an AABB (deduplicated). */
-  private gather(r: Rect, includeDoors: boolean, out: { walls: number[]; props: number[]; doors: number[] }): void {
-    out.walls.length = 0; out.props.length = 0; out.doors.length = 0;
+  private gather(r: Rect, includeDoors: boolean, out: { walls: number[]; props: number[]; doors: number[]; bars: number[] }): void {
+    out.walls.length = 0; out.props.length = 0; out.doors.length = 0; out.bars.length = 0;
     const s = ++this.stamp;
     for (let z = this.cz(r.z0); z <= this.cz(r.z1); z++)
       for (let x = this.cx(r.x0); x <= this.cx(r.x1); x++) {
@@ -77,9 +85,10 @@ export class CollisionWorld {
         for (const i of this.cellWalls[c]!) if (this.wallStamp[i] !== s) { this.wallStamp[i] = s; out.walls.push(i); }
         for (const i of this.cellProps[c]!) if (this.propStamp[i] !== s) { this.propStamp[i] = s; out.props.push(i); }
         if (includeDoors) for (const i of this.cellDoors[c]!) if (this.doorStamp[i] !== s && this.doorClosed[i]) { this.doorStamp[i] = s; out.doors.push(i); }
+        for (const i of this.cellBars[c]!) if (this.barStamp[i] !== s) { this.barStamp[i] = s; out.bars.push(i); }
       }
   }
-  private readonly scratch = { walls: [] as number[], props: [] as number[], doors: [] as number[] };
+  private readonly scratch = { walls: [] as number[], props: [] as number[], doors: [] as number[], bars: [] as number[] };
 
   /** True if a circle at p overlaps any wall, prop or closed door. */
   circleBlocked(p: Vec2, r: number, includeDoors = true, includeProps = true): boolean {
@@ -88,6 +97,7 @@ export class CollisionWorld {
     const r2 = r * r - 1e-9;
     for (const i of g.walls) { const s = this.walls[i]!; const c = closestOnSegment(p, s.a, s.b); if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < r2) return true; }
     for (const i of g.doors) { const s = this.doors[i]!; const c = closestOnSegment(p, s.a, s.b); if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < r2) return true; }
+    for (const i of g.bars) { const s = this.bars[i]!; const c = closestOnSegment(p, s.a, s.b); if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 < r2) return true; }
     if (includeProps) for (const i of g.props) { const b = this.props[i]!; const cx = Math.max(b.x0, Math.min(p.x, b.x1)), cz = Math.max(b.z0, Math.min(p.z, b.z1)); if ((p.x - cx) ** 2 + (p.z - cz) ** 2 < r2) return true; }
     return false;
   }
@@ -120,6 +130,7 @@ export class CollisionWorld {
       };
       for (const i of g.walls) pushSeg(this.walls[i]!);
       for (const i of g.doors) pushSeg(this.doors[i]!);
+      for (const i of g.bars) pushSeg(this.bars[i]!);
       for (const i of g.props) {
         const b = this.props[i]!;
         const cx = Math.max(b.x0, Math.min(x, b.x1)), cz = Math.max(b.z0, Math.min(z, b.z1));
@@ -147,6 +158,13 @@ export class CollisionWorld {
     this.gather({ x0: Math.min(a.x, b.x) - 0.01, z0: Math.min(a.z, b.z) - 0.01, x1: Math.max(a.x, b.x) + 0.01, z1: Math.max(a.z, b.z) + 0.01 }, true, g);
     for (const i of g.walls) { const s = this.walls[i]!; if (segmentsIntersect(a, b, s.a, s.b)) return true; }
     for (const i of g.doors) { const s = this.doors[i]!; if (segmentsIntersect(a, b, s.a, s.b)) return true; }
+    for (const i of g.bars) { const s = this.bars[i]!; if (segmentsIntersect(a, b, s.a, s.b)) return true; }
+    return false;
+  }
+
+  /** True if the straight line a->b passes through a barred opening (a strike cannot reach through bars). */
+  crossesBars(a: Vec2, b: Vec2): boolean {
+    for (const s of this.bars) if (segmentsIntersect(a, b, s.a, s.b)) return true;
     return false;
   }
 

@@ -20,3 +20,9 @@ export {
 export { hashWorld, snapshot, fnv1a } from './hash';
 export { Rng, mixSeed, nextRandom } from './rng';
 export * as vmath from './math';
+export { LEVEL_DESCENT, DESCENT_MARKS } from './level/descent';
+export { TutorialBrain, TUTORIAL_STAGGER, type TutorialOrder, type HeardEvent } from './hunter/tutorial';
+export {
+  DescentDirector, createDescentWorld, descentOf, DESCENT_BEATS, DESCENT_FAIL_TICKS, DESCENT_END_TICKS,
+  type DescentLine, type DescentFail, type DescentStatus,
+} from './descent/director';

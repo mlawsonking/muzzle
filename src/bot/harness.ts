@@ -1,6 +1,6 @@
 /** Runs bots against the sim and builds their (restricted) observations. */
 import {
-  createWorld, DT, makeInput, propagate, step, vmath, WEAPONS,
+  createWorld, descentOf, DT, makeInput, propagate, step, vmath, WEAPONS,
   type HunterBrain, type JsonValue, type SimEvent, type World,
 } from '../sim';
 import { FLASH_REVEAL_RANGE, NEARBY_DOOR_RANGE, type Bot, type BotObservation } from './types';
@@ -44,6 +44,7 @@ export function observe(world: World, events: SimEvent[]): BotObservation {
     },
     objective: { relaysThrown: world.relays.filter((r) => r.thrown).map((r) => r.id), relaysTotal: world.relays.length, lift: world.lift.phase },
     heard, nearbyDoors, flash,
+    ...(descentOf(world) ? { tutorial: ((st) => ({ beat: st.beat, line: st.line, fail: st.fail?.line ?? null }))(descentOf(world)!.status()) } : {}),
   };
 }
 

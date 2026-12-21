@@ -69,6 +69,7 @@ export function validateLevel(def: LevelDef): string[] {
     if (!ea || !eb) errs.push(`doorway ${d.id} is not on a shared edge of ${d.a} and ${d.b}`);
     else if (!((ea === 'n' && eb === 's') || (ea === 's' && eb === 'n') || (ea === 'w' && eb === 'e') || (ea === 'e' && eb === 'w'))) errs.push(`doorway ${d.id} edges do not face each other`);
     if (d.width < 1.15) errs.push(`doorway ${d.id} too narrow for the hunter (${d.width})`);
+    if (d.barred && d.door) errs.push(`doorway ${d.id} is barred and cannot also have a door`);
   }
   for (const p of def.props) {
     const r = byId.get(p.roomId);
@@ -143,7 +144,7 @@ export function buildLevel(def: LevelDef): Level {
       normal = { x: 0, z: (rb.rect.z0 + rb.rect.z1) / 2 > d.at.z ? 1 : -1 };
     }
     const height = d.height ?? DOORWAY_HEIGHT;
-    doorFrames.push({ doorwayId: d.id, index, a, b, normal, height, hasDoor: !!d.door });
+    doorFrames.push(d.barred ? { doorwayId: d.id, index, a, b, normal, height, hasDoor: false, barred: true } : { doorwayId: d.id, index, a, b, normal, height, hasDoor: !!d.door });
     for (const [room, sign] of [[ra, -1], [rb, 1]] as const) {
       if (room.ceiling > height + 1e-6)
         lintels.push({ doorwayId: d.id, roomId: room.id, a, b, normal: { x: normal.x * sign, z: normal.z * sign }, bottom: height, top: room.ceiling });
@@ -158,6 +159,7 @@ export function buildLevel(def: LevelDef): Level {
     walls.map((w): Seg => ({ a: w.a, b: w.b })),
     def.props.map((p) => ({ rect: p.rect, height: p.height })),
     doorFrames.map((f) => (f.hasDoor ? { a: f.a, b: f.b } : null)),
+    doorFrames.filter((f) => f.barred).map((f): Seg => ({ a: f.a, b: f.b })),
   );
 
   const navCache = new Map<number, NavGrid>();
