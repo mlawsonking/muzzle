@@ -41,8 +41,15 @@ export function outputGain(perceived: number, range: DynamicRange = 'full'): num
  * class has a steeper, louder curve: near 1:1 in the far field (distance is audible as level), compressive near,
  * and capped well under the gunshot.
  *   full : 30 dB -> -41 dBFS, 55 dB -> -20, 85 dB -> -10, cap -8 (the gunshot is -3)
- *   night: the same shape squeezed toward -23 dBFS, cap -17 (night's compressor adds make-up gain after this)
+ *   night: the same shape at 0.8:1, ~11 dB lower (cap -17). Night's master compressor (threshold -30, 6:1, 3 ms
+ *          attack) adds ~15 dB of make-up gain to everything under its knee and pins everything over it near the
+ *          gunshot, so the hunter has to go in LOWER than on full to come out with the same ordering. Rendered
+ *          (levels-night): a click at 10 m ~14 dB under the gunshot peak (~20 on full), the shriek the loudest hunter
+ *          sound at 10 m. (Before: 0.6:1 toward -23, which put the click 9 dB and the strike 0.6 dB under the shot.)
+ *          A knee on top of this does not help: it flattens the sustained shriek while the strike's transient
+ *          passes the 3 ms attack untouched.
  */
+export const NIGHT_HUNTER = { slope: 0.8, offset: -11.3 } as const;
 export function hunterOutputDb(perceived: number, range: DynamicRange = 'full'): number {
   const p = perceived;
   let o: number;
@@ -51,7 +58,7 @@ export function hunterOutputDb(perceived: number, range: DynamicRange = 'full'):
   else o = -20 + (p - 55) * 0.4;
   if (o > -11) o = -11 + (o + 11) * 0.35;
   o = Math.min(-8, o);
-  if (range === 'night') return Math.min(-17, -23 + (o + 22) * 0.6);
+  if (range === 'night') return Math.min(-17, NIGHT_HUNTER.slope * o + NIGHT_HUNTER.offset);
   return o;
 }
 export function hunterOutputGain(perceived: number, range: DynamicRange = 'full'): number {

@@ -426,6 +426,16 @@ function spectrogram(file, L, R, sr, t0, t1, N = 2048, W = 1000, H = 320) {
     check(Math.max(...all) < T.ownShot, 'levels-night: the own gunshot stays the loudest sound', { maxHunter: Math.max(...all), gun: T.ownShot });
     check(report.levels && T.ownShot < report.levels.ownShot - 4, 'levels-night: the gunshot is quieter than on full (narrower range)', { night: T.ownShot, full: report.levels && report.levels.ownShot });
     check(T.rows.click.d1.peak >= T.rows.click.d30.peak && T.rows.shriek.d3.peak >= T.rows.shriek.closed15.peak, 'levels-night: distance and doors still order the levels');
+    // night = a compressed copy of full: the same ordering, gaps that still read (the old night mix put the click at
+    // 10 m 9 dB and the strike 0.6 dB under the gunshot)
+    const N = (snd, pos) => T.rows[snd][pos].peak, g = T.ownShot;
+    check(g - N('click', 'd10') >= 12 && g - N('click', 'd10') <= 15.5, 'levels-night: hunter click at 10 m 12-15.5 dB under the gunshot peak', +(g - N('click', 'd10')).toFixed(1));
+    check(Math.max(...all) < g - 1.2, 'levels-night: every hunter peak > 1.2 dB under the gunshot', { maxHunter: Math.max(...all), gun: g });
+    check(N('shriek', 'd3') < g - 2 && N('shriek', 'd10') > Math.max(...['click', 'step', 'breath', 'windup', 'strike'].map((k) => N(k, 'd10'))),
+      'levels-night: shriek second (> 2 dB under the gunshot at 3 m, the loudest hunter sound at 10 m)', { d3: N('shriek', 'd3'), d10: N('shriek', 'd10'), gun: g });
+    const ordN = ['d1', 'd3', 'd10', 'd20', 'd30'];
+    check(Object.values(T.rows).every((row) => ordN.every((d, i) => i === 0 || !row[d] || !row[ordN[i - 1]] || row[d].peak <= row[ordN[i - 1]].peak + 1.5)), 'levels-night: every hunter sound gets quieter with distance (1.5 dB tolerance)');
+    check(N('click', 'd10') - N('click', 'd35') >= 6, 'levels-night: distance still audible (click 10 m vs 35 m >= 6 dB)', +(N('click', 'd10') - N('click', 'd35')).toFixed(1));
   }
 
   // ---------------------------------------------------------- the constant presence
