@@ -207,3 +207,15 @@ readable: 77.5 % height, ~21 px at 1080p, warm off-white with a soft dark halo.
   read poorly; the bars are near-white in a point-blank flash; beat 4 relies on the player finding a wall (it releases
   the hunter after 15 s anyway); the UI flow's "death screen fully in by ~4.5 s" check failed once in five runs in
   software GL (timing), as did the sim's 2000-propagations-in-100 ms check once under parallel load.
+
+## Hosting (added 21 Dec 2026, at Michael's request relayed from his other chat)
+
+- Vercel project `muzzle` (team `mlawsonkings-projects`), git-linked to this repo. Site: https://muzzle-alpha.vercel.app/
+- `vercel.json` (on `tune/next`): static build to `dist/`, source maps deleted after build, CSP
+  `frame-ancestors 'self' https://games.michaelking.systems`, noindex. `.vercelignore` drops `docs/`.
+- CAUTION: the project's production branch is `main`, but the live production deployment was made explicitly
+  from `tune/next` (the trial build). A push to `main` would redeploy production from main, which is still
+  original M1 and has no `vercel.json`. Either merge `tune/next` into `main` first (needs Michael's say) or
+  redeploy from `tune/next` explicitly. Pushes to `tune/next` only make preview deployments.
+- Hub entry lives in `mlawsonking/games_hub` (`games.json`, slug `muzzle`); follow that repo's HANDOFF.md.
+- Plain curl to the site gets Vercel's bot checkpoint (403); verify with a real browser (Playwright).
