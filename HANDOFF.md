@@ -163,5 +163,17 @@ readable: 77.5 % height, ~21 px at 1080p, warm off-white with a soft dark halo.
   `node scripts/descent-shots.cjs` (live, docs/screens/descent-*.png, ~30 min in software GL);
   `node scripts/audio-render.cjs descent-bars descent-passby` (overwrites docs/audio/report.json with only those scenes:
   restore it with git or run the full set).
+- Measured (bots, headless): instant DescentBot 158 s; a human-paced bot (reads each line 2 s, walks at 70 %, pauses
+  in the dark) 201 s, no fails. 105 words of teaching lines + 25 words of fail lines (src/ui/descent-lines.ts).
+- Deviations from the orchestrator's design: Begin runs it (the title sits between the gate and it, as the pointer-lock
+  gesture); the cage is a dark concrete cell, not barred; bullets pass the bars; the scream comes from behind, once the
+  player is well down the Long Walk (fixed distance), with a 3.6 m/s charge, and a shot within 0.8 m of it counts as a
+  hit (the lesson is "shoot it"); retries of beats 5 and 7 are gentler; extra lines "Turn toward it." (only if they do
+  not), "White marks the lift.", "Get in."; five fail lines. The Descent ends without a 'win' event or stats.
 - Unverified: a human playing it. Whether the pass-by and the charge frighten, whether 3-4 minutes feels right, whether
-  the lines are read in time, whether 'f_' fail lines feel fair.
+  the lines are read in time, whether the fail lines feel fair; any of it on a real GPU.
+- Weak spots: the interact prompt (12 px, 46 % alpha, 73.5 %) still disappears against the lit gun in flash frames at
+  1080p (descent-6-hold-flash.png); the lift door leaves slide on the car side, so from inside the car the closing doors
+  read poorly; the bars are near-white in a point-blank flash; beat 4 relies on the player finding a wall (it releases
+  the hunter after 15 s anyway); the UI flow's "death screen fully in by ~4.5 s" check failed once in five runs in
+  software GL (timing), as did the sim's 2000-propagations-in-100 ms check once under parallel load.
