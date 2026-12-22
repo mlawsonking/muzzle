@@ -83,6 +83,12 @@ export class Game {
   private readonly ac = new AbortController();
   private lockToken = 0;
   private lockRetry = 0;
+  /** a mouse capture is being asked for (or retried): a second press of the same button must not begin a second night */
+  private lockPending = false;
+  /** the browser took the WebGL context away and has not given it back (three restores its own state when it does) */
+  private glLost = false;
+  /** the world the menu on screen was filled from */
+  private shownWorld: World | null = null;
   /** hunter memory copy that survives when localStorage is unavailable */
   private memoryFallback: JsonValue | null = null;
   /** ?debug=1 only */
@@ -130,10 +136,15 @@ export class Game {
     window.addEventListener('resize', () => this.resize(), o);
     document.addEventListener('fullscreenchange', () => this.onFullscreenChange(), o);
     document.addEventListener('pointerlockchange', () => {
+      if (this.dead) { this.input.exitLock(); return; }
       if (!this.input.locked && this.screen === 'playing' && !this.noLock) this.pause();
       // a lock we asked for arrived after we had given up on it (very slow frame): take it
       else if (this.input.locked && this.screen === 'paused' && !this.noLock) { this.cancelLock(); this.enterPlaying(); }
+      // ... or after they had quit to the title: a menu needs the cursor back
+      else if (this.input.locked && this.screen !== 'playing' && !this.lockPending) this.input.exitLock();
     }, o);
+    canvas.addEventListener('webglcontextlost', () => { this.glLost = true; this.pause(); }, o);
+    canvas.addEventListener('webglcontextrestored', () => { this.glLost = false; }, o);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return;
       this.pause();
@@ -185,14 +196,14 @@ export class Game {
 
   /** Title -> a new night. */
   start(): void {
-    if (this.screen !== 'title') return;
+    if (this.screen !== 'title' || this.lockPending) return;
     if (this.mode !== 'night') { this.mode = 'night'; this.newWorld(); }
     this.beginNight();
   }
 
   /** Title -> The Descent (the prologue), from `beat` (1 = the start; others: debug). Not a night: no stats, no memory. */
   startDescent(beat = 1): void {
-    if (this.screen !== 'title') return;
+    if (this.screen !== 'title' || this.lockPending) return;
     this.mode = 'descent';
     this.descentBeat = beat;
     this.descentAttempts = {};
@@ -246,7 +257,7 @@ export class Game {
     }
   }
   pause(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.dead) return;
     this.input.clear();
     this.input.capturing = false;
     // a pause screen must own the cursor (tab hidden / blur may pause while still locked)
@@ -255,7 +266,7 @@ export class Game {
     this.setScreen('paused');
   }
   resume(): void {
-    if (this.screen !== 'paused') return;
+    if (this.screen !== 'paused' || this.dead) return;
     void this.audio.resume().catch(() => {});
     void this.acquire();
   }
@@ -263,6 +274,7 @@ export class Game {
   restart(): void {
     if (this.screen === 'title') return;
     if (this.mode === 'descent') return; // the Descent restarts its own beats
+    if (this.lockPending && this.world.tick === 0) return; // pressed twice: this night is already the new one
     if (this.world.phase === 'playing' && this.world.tick > 0) this.persistMemory();
     this.input.exitLock();
     this.newWorld();
@@ -300,9 +312,14 @@ export class Game {
 
   /** Get pointer lock (unless automation) and enter play; on failure land on the pause screen with an explanation. */
   private async acquire(): Promise<void> {
+    if (this.glLost) {
+      this.crash('The picture is gone', 'The browser took the graphics away from this page and has not given them back. Reload to go on.');
+      return;
+    }
     if (this.noLock) { this.enterPlaying(); return; }
     const token = ++this.lockToken;
     clearTimeout(this.lockRetry);
+    this.lockPending = true;
     this.ui.notify?.({ kind: 'lock-pending' });
     let r: LockResult = await this.input.requestLock();
     if (token !== this.lockToken) return;
@@ -314,14 +331,16 @@ export class Game {
       r = await this.input.requestLock();
       if (token !== this.lockToken) return;
     }
+    this.lockPending = false;
     if (r === 'locked') this.enterPlaying();
     else this.toPausedWithNotice(r);
   }
-  private cancelLock(): void { this.lockToken++; clearTimeout(this.lockRetry); }
+  private cancelLock(): void { this.lockToken++; this.lockPending = false; clearTimeout(this.lockRetry); }
   private toPausedWithNotice(reason: 'unsupported' | 'denied' | 'cooldown'): void {
     this.input.capturing = false;
     this.audio.setPaused?.(true);
-    if (this.screen !== 'paused') this.setScreen('paused');
+    // (again if the world behind the menu was replaced: a restart, or The Descent skipped)
+    if (this.screen !== 'paused' || this.shownWorld !== this.world) this.setScreen('paused');
     this.ui.notify?.({ kind: 'lock-failed', reason });
   }
   private enterPlaying(): void {
@@ -333,6 +352,7 @@ export class Game {
 
   private setScreen(s: Screen): void {
     this.screen = s;
+    this.shownWorld = this.world;
     this.ui.show(s, this.world);
   }
   private persistMemory(): void {
@@ -444,14 +464,21 @@ export class Game {
       this.ui.update(this.world, events);
       this.overlay?.update(this.world, events, now);
     } catch (e) {
-      // one clear message instead of an error every frame behind a frozen picture
-      this.dead = true;
-      cancelAnimationFrame(this.raf);
-      this.input.exitLock();
       console.error('[muzzle] frame failed', e);
-      this.ui.notify?.({ kind: 'fatal', title: 'Something broke', detail: errText(e) });
+      this.crash('Something broke', errText(e));
     }
   };
+
+  /** one clear message instead of an error every frame behind a frozen picture; only a reload leads on from it */
+  private crash(title: string, detail: string): void {
+    this.dead = true;
+    cancelAnimationFrame(this.raf);
+    this.cancelLock();
+    this.input.capturing = false;
+    this.input.exitLock();
+    try { this.audio.dispose(); } catch { /* ignore */ } // for good: a suspended engine wakes on the next click
+    this.ui.notify?.({ kind: 'fatal', title, detail });
+  }
 
   dispose(): void {
     this.dead = true;
