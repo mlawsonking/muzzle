@@ -93,14 +93,18 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
   };
   const testSound = (): void => { if (!handlers.onTestSound?.('gunshot')) playTestShot(settings.masterVolume); };
   const testHunter = (): void => { if (!handlers.onTestSound?.('hunter')) playTestHunter(settings.masterVolume); };
+  const checking = new Set<HTMLButtonElement>();
   const stereoCheck = (b: HTMLButtonElement, ears?: [HTMLElement, HTMLElement]): void => {
+    if (checking.has(b)) return; // pressed again while it plays: the button's text is 'Left ear…', not its label
+    checking.add(b);
     const label = b.textContent;
     const ok = playStereoCheck(settings.masterVolume, (side) => {
       b.textContent = side === 'left' ? 'Left ear…' : side === 'right' ? 'Right ear…' : label;
+      if (side === null) checking.delete(b);
       ears?.[0].classList.toggle('on', side === 'left');
       ears?.[1].classList.toggle('on', side === 'right');
     });
-    if (!ok) b.textContent = 'Web Audio unavailable';
+    if (!ok) { b.textContent = 'Web Audio unavailable'; checking.delete(b); }
   };
 
   // ------------------------------------------------------------ gate
