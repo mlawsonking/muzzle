@@ -70,4 +70,37 @@ describe('The Descent has no dead ends', () => {
     expect(d.line).toBeNull();
     expect(w.doors.find((x) => x.doorwayId === 'sd_gallery_long')!.locked).toBe(false);
   });
+  it('walking out of the lift again as its doors shut: it does not leave without them, and boarding again still ends it', () => {
+    const w = createDescentWorld(SEED, 7), d = descentOf(w)!;
+    callLift(w);
+    run(w, 20, {}, () => w.lift.phase === 'open');
+    stand(w, 2.3, 44.5, WEST);
+    expect(run(w, 1, {}, () => d.sub === 'closing')).toBe(true);
+    run(w, 3, { moveZ: -1 }, () => w.player.pos.x > 3.4 || d.done);
+    expect(d.done).toBe(false);
+    expect(d.line).toBe('b7_board');
+    expect(run(w, 20, { moveZ: 1 }, () => d.done)).toBe(true);
+    expect(w.player.pos.x).toBeLessThan(3);
+    // left standing outside, it is a failed beat like any other
+    const w2 = createDescentWorld(SEED, 7), d2 = descentOf(w2)!;
+    callLift(w2);
+    run(w2, 20, {}, () => w2.lift.phase === 'open');
+    stand(w2, 2.3, 44.5, WEST);
+    run(w2, 1, {}, () => d2.sub === 'closing');
+    expect(run(w2, 20, { moveZ: -1 }, () => !!d2.fail)).toBe(true);
+    expect(d2.fail!.line).toBe('f_board');
+    expect(d2.done).toBe(false);
+  });
+  it('stopping in the lift doorway, where the doors cannot shut: "Get in." comes back until they do', () => {
+    const w = createDescentWorld(SEED, 7), d = descentOf(w)!;
+    callLift(w);
+    run(w, 20, {}, () => w.lift.phase === 'open');
+    stand(w, 2.3, 44.5, WEST);
+    run(w, 1, {}, () => d.sub === 'closing');
+    run(w, 2, { moveZ: -0.4 }, () => w.player.pos.x > 2.8);
+    expect(run(w, 6, {}, () => d.line === 'b7_board')).toBe(true);
+    expect(d.done).toBe(false);
+    expect(run(w, 10, { moveZ: 1 }, () => d.done)).toBe(true);
+    expect(d.line).toBeNull();
+  });
 });

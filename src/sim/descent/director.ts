@@ -468,6 +468,17 @@ export class DescentDirector implements WorldScript {
     }
     if (this.sub === 'closing') {
       const { index, st } = this.door(w, def.lift.doorwayId);
+      if (st.open && !inRoomRect(w, def.lift.carRoomId, p.pos)) {
+        // they walked out again before the doors shut: the lift does not go down without them, and it is still there
+        this.say(w, 'b7_board');
+        b.staggerable = true;
+        b.command({ kind: 'charge', speed: 3.6, windup: 0.6, strike: true }, t);
+        this.sub = 'charged';
+        return;
+      }
+      // standing in the doorway: the doors cannot shut on them, so say what they are waiting for
+      if (st.open && t - this.mark > 3) this.say(w, 'b7_board');
+      else if (!st.open) this.say(w, null);
       // it comes on to the doors (a puppet now: it never reaches through a closed door, it never strikes)
       if (b.order.kind === 'hold' && dist(h.pos, M.liftDoorOut) > 0.6) b.command({ kind: 'walk', to: [M.liftDoorOut], speed: 3.4, stepDb: 6, posture: 'lunge', mode: 'charge', then: 'hold', face: { x: 1.5, z: 44.5 } }, t);
       // the doors start to shut as it reaches them (or after 1.6 s): the last thing seen is it, in the gap
