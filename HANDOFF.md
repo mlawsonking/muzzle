@@ -219,3 +219,16 @@ readable: 77.5 % height, ~21 px at 1080p, warm off-white with a soft dark halo.
   redeploy from `tune/next` explicitly. Pushes to `tune/next` only make preview deployments.
 - Hub entry lives in `mlawsonking/games_hub` (`games.json`, slug `muzzle`); follow that repo's HANDOFF.md.
 - Plain curl to the site gets Vercel's bot checkpoint (403); verify with a real browser (Playwright).
+
+## Hostile QA pass 1 (22 Dec 2026, branch `qa/hostile-pass-1` from `tune/next`, not merged)
+
+Defect fixes only; no balance, content or feature change. The reference DescentBot runs end in the same world hash as before.
+- The Descent could dead-end for good (and a first run cannot be skipped): relay thrown while the hunter was still at the
+  door (beat 5), or the lift called within 6 s of the relay. Also: "Fire once." with an empty pistol never named R, and
+  "Do not move." obeyed outside the gallery never ended. Tests: `tests/descent-softlocks.test.ts`.
+- Browser faults: the crash message was covered by the pause menu; double presses counted extra nights; a mouse refused after
+  a skip or restart showed the old pause screen; a late capture hid the cursor on the title; a lost WebGL context did not
+  pause; taps shorter than a frame were lost; fast mice at low sensitivity could not turn quickly.
+  Tests: `tests/game-faults.test.ts`.
+- Unverified: vitest, the project's own typecheck and a real browser were not run in that session (dependencies absent).
+- Open, needs Michael's choice: outside fullscreen, Ctrl (crouch) + W closes the tab; browsers do not let a page stop it.
