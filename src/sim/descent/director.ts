@@ -171,7 +171,10 @@ export class DescentDirector implements WorldScript {
       // it follows them, quietly, to the end of the gallery behind them, and waits there until they are well down the walk
       b.command({ kind: 'walk', to: [{ x: 23.2, z: 15.3 }, M.longPost], speed: 2.2, stepDb: -6, posture: 'low', mode: 'investigate', then: 'hold', face: { x: 5.3, z: 30 } }, w.time);
     }
-    if (this.beat === 6) { this.say(w, 'b6_hold'); this.sub = 'hold'; }
+    if (this.beat === 6) {
+      // they may have thrown it already, while it was still at the door (beat 5): there is no second relay to wait for
+      if (w.relays[0]!.thrown) this.relayThrown(w); else { this.say(w, 'b6_hold'); this.sub = 'hold'; }
+    }
     if (this.beat === 7) { this.say(w, null); this.sub = 'find'; }
   }
 
@@ -250,6 +253,8 @@ export class DescentDirector implements WorldScript {
     const shot = events.some((e) => e.type === 'shot');
     switch (this.sub) {
       case 'fire':
+        // they may have emptied the pistol on the way here: nothing else has named the reload key yet
+        if (!shot) this.say(w, w.player.weapon.mag > 0 ? 'b3_fire' : 'b5_reload');
         if (shot) {
           this.say(w, 'b3_tells');
           b.click();
@@ -318,7 +323,8 @@ export class DescentDirector implements WorldScript {
         // any sound they make (a step, a shot, a reload, a door) before it is well past them, or touching it
         const heard = b.heardSince(this.mark + 0.25).length > 0;
         const touched = dist(p.pos, h.pos) < 0.95;
-        const past = h.pos.x >= this.passX + 6 && this.sub === 'pass';
+        // (or it has gone by to the end of its walk: a player who backed out of the gallery is never passed)
+        const past = this.sub === 'pass' && (h.pos.x >= this.passX + 6 || b.arrived);
         if ((heard || touched) && !past) {
           b.staggerable = false;
           b.command({ kind: 'charge', speed: 3.2, windup: 0.5, strike: false }, t);
@@ -413,14 +419,15 @@ export class DescentDirector implements WorldScript {
   private beat6(w: World, events: SimEvent[]): void {
     const t = w.time;
     if (this.sub === 'hold') {
-      if (events.some((e) => e.type === 'relay' && e.state === 'thrown')) {
-        this.say(w, 'b6_loud');
-        this.unlock(w, 'sd_relay_lobby');
-        this.sub = 'thrown'; this.mark = t;
-      }
+      if (events.some((e) => e.type === 'relay' && e.state === 'thrown')) this.relayThrown(w);
       return;
     }
     if (this.sub === 'thrown' && t - this.mark > 6) this.go(w, 7);
+  }
+  private relayThrown(w: World): void {
+    this.say(w, 'b6_loud');
+    this.unlock(w, 'sd_relay_lobby');
+    this.sub = 'thrown'; this.mark = w.time;
   }
 
   // 7 ---------------------------------------------------------------- THE LIFT
@@ -428,16 +435,17 @@ export class DescentDirector implements WorldScript {
     const t = w.time, p = w.player, h = w.hunters[0]!, b = this.brain(w);
     const def = w.level.def;
     if (this.line === 'b6_loud' && t - this.lineAt > 6) this.say(w, null);
-    const called = events.some((e) => e.type === 'lift' && e.phase === 'moving');
+    // read from the lift, not from the event: a quick player calls it while beat 6 is still on the screen
+    const called = w.lift.phase === 'moving' || w.lift.phase === 'open';
     const opened = events.some((e) => e.type === 'lift' && e.phase === 'open');
     const fired = events.some((e) => e.type === 'shot');
     switch (this.sub) {
       case 'find':
-        if (room(w, def.lift.lobbyRoomId) && this.line !== 'b7_white') this.say(w, 'b7_white');
+        if (!called && room(w, def.lift.lobbyRoomId) && this.line !== 'b7_white') this.say(w, 'b7_white');
         if (called) {
           this.say(w, null);
           this.unlock(w, 'sd_long_lobby');
-          this.arriveBy = t + def.lift.travelTime + (this.attempt >= 2 ? 2.2 : 0.9);
+          this.arriveBy = w.lift.calledAt + def.lift.travelTime + (this.attempt >= 2 ? 2.2 : 0.9);
           b.command({ kind: 'walk', to: [{ x: 23, z: 15.3 }, { x: 6, z: 15.3 }, M.longTop, M.longLobbyDoorOut], speed: 3.6, arriveBy: this.arriveBy, stepDb: 0, posture: 'upright', clickEvery: 2.8, then: 'hold', face: M.liftDoorOut }, t);
           this.sub = 'wait';
         }
