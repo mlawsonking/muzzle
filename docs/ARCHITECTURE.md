@@ -234,7 +234,8 @@ Gallery, Long Walk, Relay Room, Lift Lobby, Lift Car; one relay; a 15 s lift), b
   invariants and tests are untouched (they run on nights only).
 - Game (`src/game/game.ts`): `mode` 'night' | 'descent'; `startDescent(beat)`, `skipDescent()` (pause, only once
   completed), `toNight()` (the transition: same screen, no title, `recordNightStarted`); no memory saved, no stats,
-  no death/win screens in the Descent. The renderer follows `world.level` and rebuilds its stage when it changes.
+  no death/win screens in the Descent. It counts as completed (`recordDescentDone`) when the lift goes down, before the
+  fade ends. The renderer follows `world.level` and rebuilds its stage when it changes.
 - Meta: `muzzle.meta.v1.descents` (count, written only once > 0). Begin runs the Descent while it is 0 (first run, also
   for existing players), then the title offers "The Descent" (replay) and pause offers "Skip The Descent".
   `recordDescentDone()` marks look/move/fire/hit/reload/door/relay/still as taught and queues the `plan` hint: the first

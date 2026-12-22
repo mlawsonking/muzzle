@@ -232,3 +232,22 @@ Defect fixes only; no balance, content or feature change. The reference DescentB
   Tests: `tests/game-faults.test.ts`.
 - Unverified: vitest, the project's own typecheck and a real browser were not run in that session (dependencies absent).
 - Open, needs Michael's choice: outside fullscreen, Ctrl (crouch) + W closes the tab; browsers do not let a page stop it.
+
+## Hostile QA pass 2 (22 Dec 2026, branch `qa/hostile-pass-2` from `tune/next` 3a29869, not merged, not deployed)
+
+Defect fixes only; the night sim is untouched. One script change in The Descent's last beat (below).
+- The Descent, lift: walking back out as the doors shut still counted as leaving, with the player in the lobby; now the lift
+  waits and it charges, as when they never board. Stopping in the doorway stalled with no line; "Get in." comes back.
+  `tests/descent-softlocks.test.ts`.
+- Input: Win/Super cleared held keys on Windows/Linux; keys held through a retry/Night 1/Try again were dropped (Shift + W
+  stopped); Chromium's cursor jump at capture could start the player looking at the ceiling (seen headless only).
+- Flow: a capture landing after the WebGL context was lost, or on a hidden tab, started play. Quitting or reloading in the
+  Descent's last fade owed the whole Descent again. A full disk reverted the hunter's memory to the older stored one.
+  `tests/game-faults.test.ts`.
+- Hub frame: the console error "Permissions policy violation: focus-without-user-activation" came from focusing a menu
+  before the frame had been touched; `focusEl` (src/ui/dom.ts) waits for the frame's focus. `tests/focus.test.ts`.
+- Short windows (under ~560 px): the title foot lay over the menu and swallowed clicks. Narrow ones: hints ran off both
+  edges. Sound woken just before the tab was hidden played on unseen. `node scripts/qa-browser.cjs` (needs a build).
+- Open: Vercel's bot checkpoint answered 403 inside the live hub frame for headless Chromium (twice), so the live game in
+  the hub is UNVERIFIED. Check by hand that a real browser gets the game there, not a checkpoint page.
+- Unverified: real GPU, real mouse capture, real tab switching (simulated), macOS, Firefox, Safari, anything by ear.
