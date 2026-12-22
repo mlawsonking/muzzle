@@ -89,7 +89,7 @@ export class Game {
   private glLost = false;
   /** the world the menu on screen was filled from */
   private shownWorld: World | null = null;
-  /** hunter memory copy that survives when localStorage is unavailable */
+  /** the hunter's memory when it could not be stored (no storage, or a full one that still holds an older memory) */
   private memoryFallback: JsonValue | null = null;
   /** ?debug=1 only */
   readonly overlay: DebugOverlay | null = null;
@@ -174,7 +174,7 @@ export class Game {
       this.descentWait = -1;
       if (this.opts.debug && this.opts.descentDriver && !this.descentDriver) this.descentDriver = this.opts.descentDriver();
     } else {
-      const memory = loadJson<JsonValue>(MEMORY_KEY) ?? this.memoryFallback;
+      const memory = this.memoryFallback ?? loadJson<JsonValue>(MEMORY_KEY);
       this.world = createWorld({ seed: this.seed, memory });
     }
     this.acc = 0;
@@ -218,13 +218,12 @@ export class Game {
   /** Pause -> skip the rest of The Descent (only once it was completed once): straight to the night. */
   skipDescent(): void {
     if (this.mode !== 'descent' || !descentSkippable()) return;
-    this.toNight(false);
+    this.toNight();
     this.resume();
   }
 
   /** The Descent is over (the lift went down) or skipped: the first night begins in the M1 Lift Lobby, without the title. */
-  private toNight(completed: boolean): void {
-    if (completed) { recordDescentDone(); this.descentsThisSession++; }
+  private toNight(): void {
     this.mode = 'night';
     this.descentDriver = null;
     this.newWorld();
@@ -238,8 +237,14 @@ export class Game {
     const dir = descentOf(this.world);
     if (!dir) return;
     if (dir.done) {
-      if (this.descentWait < 0) { this.descentWait = 0; this.ui.notify?.({ kind: 'curtain', on: true, text: '' }); }
-      if (++this.descentWait >= DESCENT_END_TICKS) this.toNight(true);
+      if (this.descentWait < 0) {
+        this.descentWait = 0;
+        // on record now, not when Night 1 begins: a reload or a quit while the lift goes down must not owe it all again
+        recordDescentDone();
+        this.descentsThisSession++;
+        this.ui.notify?.({ kind: 'curtain', on: true, text: '' });
+      }
+      if (++this.descentWait >= DESCENT_END_TICKS) this.toNight();
       return;
     }
     if (dir.fail || this.world.phase === 'dead') {
@@ -366,8 +371,7 @@ export class Game {
   private persistMemory(): void {
     if (this.world.mode === 'descent') return; // the Descent's scripted hunter learns nothing and must not overwrite it
     const m = serializeMemory(this.world);
-    this.memoryFallback = m;
-    saveJson(MEMORY_KEY, m);
+    this.memoryFallback = saveJson(MEMORY_KEY, m) ? null : m;
   }
 
   // ------------------------------------------------------------------ display

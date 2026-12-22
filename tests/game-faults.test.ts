@@ -8,6 +8,7 @@ import type { UINotice } from '../src/game/contracts';
 import type { Game as GameType } from '../src/game/game';
 import { _resetMetaCache, loadMeta, recordDescentDone } from '../src/game/meta';
 import { DEFAULT_SETTINGS } from '../src/game/settings';
+import { descentOf } from '../src/sim';
 
 type Lock = 'grant' | 'deny' | 'sandboxed' | 'hold';
 interface Log { shows: string[]; notices: UINotice[]; silenced: number; handlers: Record<string, (...a: unknown[]) => unknown>; throwOnRender: boolean }
@@ -268,5 +269,35 @@ describe('input between two frames', () => {
     game.input.setSettings({ ...DEFAULT_SETTINGS });
     fire(doc, 'mousemove', { movementX: 700, movementY: 0 });
     expect(Math.abs(game.input.sample(true).yawDelta)).toBe(0);
+  });
+});
+
+describe('what is on record', () => {
+  it('The Descent counts as done once its lift goes down: quitting or reloading in that black does not owe it again', async () => {
+    game.startDescent(7); await settle();
+    const dir = descentOf(game.world)!;
+    dir.done = true; game.world.phase = 'won';
+    game.stepTicks(1);
+    expect(loadMeta().descents).toBe(1);
+    game.pause(); game.quit();
+    expect(loadMeta().descents).toBe(1);
+    // and only once when it is watched to the end
+    game.startDescent(7); await settle();
+    descentOf(game.world)!.done = true; game.world.phase = 'won';
+    game.stepTicks(400);
+    expect(game.world.mode).toBe('night');
+    expect(loadMeta().descents).toBe(2);
+    expect(loadMeta().nightsPlayed).toBe(1);
+  });
+  it('a full disk that still holds an older memory: the next night is built on what it learned tonight', async () => {
+    game.start(); await settle();
+    const nights = (): number => (game.world.brains[0]!.serialize() as { nights: number }).nights;
+    game.stepTicks(1); game.pause(); game.quit(); // stored: one night
+    expect(nights()).toBe(1);
+    (localStorage as unknown as { setItem(): void }).setItem = () => { throw new Error('QuotaExceededError'); };
+    game.input.lastUnlockAt = -Infinity;
+    game.start(); await settle();
+    game.stepTicks(1); game.pause(); game.quit();
+    expect(nights()).toBe(2);
   });
 });
