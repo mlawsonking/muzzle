@@ -143,8 +143,11 @@ export class InputController {
   setSettings(s: Settings): void { this.settings = s; if (!s.crouchToggle) this.crouchLatched = false; }
   pulse(key: keyof Input): void { this.pulses.push(key); }
   clear(): void { this.keys.clear(); this.taps.clear(); this.mouseFire = false; this.mouseTap = false; this.dx = 0; this.dy = 0; }
-  /** new night: drop latched state */
-  reset(): void { this.clear(); this.crouchLatched = false; }
+  /**
+   * A new world (a night, or a beat of The Descent again): drop what was latched or tapped, but not the keys that are
+   * physically down. Only the last key pressed repeats, so a dropped Shift or W would stay dead until pressed again.
+   */
+  reset(): void { const down = [...this.keys]; this.clear(); this.keys = new Set(down); this.crouchLatched = false; }
 
   /** Build the Input for one sim tick. `firstTickOfFrame` consumes the accumulated mouse delta. */
   sample(firstTickOfFrame: boolean): Input {
