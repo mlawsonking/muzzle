@@ -20,6 +20,9 @@ const MAX_EVENT_DELTA = 400;
 
 const CROUCH_KEYS = new Set(['KeyC', 'ControlLeft', 'ControlRight']);
 
+/** any platform not known to send every keyup */
+const metaEatsKeyups = (): boolean => typeof navigator === 'undefined' || !/Windows|Linux|X11|CrOS/.test(navigator.userAgent);
+
 export class InputController {
   private keys = new Set<string>();
   private mouseFire = false;
@@ -55,8 +58,9 @@ export class InputController {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
       // macOS sends no keyup for a key let go while Cmd is down: drop them all, or the player walks on by themselves
-      // (a key still held comes back with its next repeat)
-      if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.keys.clear();
+      // (a key still held comes back with its next repeat; but only the last one pressed repeats, so not where the
+      // Win / Super key loses nothing: Shift + W would stop running)
+      if ((e.code === 'MetaLeft' || e.code === 'MetaRight') && metaEatsKeyups()) this.keys.clear();
     }, o);
     window.addEventListener('blur', () => this.clear(), o);
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && this.locked) { this.mouseFire = true; this.mouseTap = this.capturing; } }, o);
