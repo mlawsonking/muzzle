@@ -480,6 +480,8 @@ export function createMuzzleAudio(opts: MuzzleAudioOptions = {}): MuzzleAudio {
         ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
       if (!AC) return null;
       ctx = new AC({ latencyHint: 'interactive' });
+      // a resume still on its way when the tab is hidden wins over the suspend and would play on unseen: catch it as it starts
+      ctx.addEventListener('statechange', () => { if ((ctx as AudioContext | null)?.state === 'running') onVisibility(); });
     }
     if (!bank) {
       buildGraph(ctx);
