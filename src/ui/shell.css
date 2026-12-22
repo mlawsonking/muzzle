@@ -92,6 +92,13 @@
 #ui .sub { font-size: 11px; letter-spacing: 0.36em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 64px; text-align: center; }
 #ui .foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 16px; padding: 20px 28px; font-size: 11.5px; letter-spacing: 0.08em; color: var(--ink-3); }
 
+/* a short window (a small laptop, the hub's frame): the menu scrolls, so the foot follows it instead of lying over it */
+@media (max-height: 620px) {
+  #ui .view[data-view=title] { flex-direction: column; }
+  #ui .title-wrap { flex: none; padding-bottom: 28px; }
+  #ui .foot { position: static; flex: none; width: 100%; }
+}
+
 /* ---------------------------------------------------------------- gate */
 #ui .gate section { padding: 22px 0; border-top: 1px solid var(--line); }
 #ui .gate section:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 34px; }
@@ -188,6 +195,9 @@
   content: ''; position: absolute; inset: -0.7em -2.2em; z-index: -1; border-radius: 50%;
   background: radial-gradient(closest-side, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.38) 55%, rgba(0, 0, 0, 0));
 }
+/* a window narrower than the line: break it, never run off both edges */
+#ui .hud > div.teach { white-space: pre-wrap; width: max-content; max-width: calc(100vw - 48px); }
+#ui .hud > div.objective { white-space: pre-wrap; max-width: calc(100% - 68px); }
 #ui .hud > div.teach { transition: opacity 1.6s ease; }
 #ui .hud > div.teach.on { transition-duration: 1.1s; }
 /* The Descent: a failed beat (or the lift going down) fades to black, with one line */
