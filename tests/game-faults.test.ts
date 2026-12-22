@@ -144,6 +144,38 @@ describe('the mouse is refused or arrives late', () => {
   });
 });
 
+describe('the capture lands when there is nothing to play on', () => {
+  const lose = (): void => { fire(canvas, 'webglcontextlost'); };
+  it('a mouse captured late, while the game is paused for a lost picture, is given back', async () => {
+    game.start(); await settle();
+    lose(); await settle();
+    canvas.requestPointerLock().catch(() => {}); // the late one (the harness grants it)
+    await settle();
+    expect(game.screen).toBe('paused');
+    expect(doc.pointerLockElement).toBeNull();
+  });
+  it('the picture lost while the capture is being asked for: from the title and from the pause screen', async () => {
+    lock = 'hold';
+    game.start(); await settle();
+    lose(); landLock(); await settle();
+    expect(game.screen).toBe('paused');
+    expect(doc.pointerLockElement).toBeNull();
+    expect(game.input.capturing).toBe(false);
+    fire(canvas, 'webglcontextrestored');
+    game.input.lastUnlockAt = -Infinity;
+    game.resume(); landLock(); await settle();
+    expect(game.screen).toBe('playing');
+  });
+  it('the tab hidden while the capture is being asked for', async () => {
+    lock = 'hold';
+    game.start(); await settle();
+    (doc as unknown as { visibilityState: string }).visibilityState = 'hidden';
+    fire(doc, 'visibilitychange'); landLock(); await settle();
+    expect(game.screen).toBe('paused');
+    expect(doc.pointerLockElement).toBeNull();
+  });
+});
+
 describe('the graphics context is lost', () => {
   it('pauses the night instead of letting it go on behind a dead picture', async () => {
     game.start(); await settle();

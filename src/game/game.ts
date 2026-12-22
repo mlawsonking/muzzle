@@ -139,7 +139,7 @@ export class Game {
       if (this.dead) { this.input.exitLock(); return; }
       if (!this.input.locked && this.screen === 'playing' && !this.noLock) this.pause();
       // a lock we asked for arrived after we had given up on it (very slow frame): take it
-      else if (this.input.locked && this.screen === 'paused' && !this.noLock) { this.cancelLock(); this.enterPlaying(); }
+      else if (this.input.locked && this.screen === 'paused' && !this.noLock) { this.cancelLock(); this.captured(); }
       // ... or after they had quit to the title: a menu needs the cursor back
       else if (this.input.locked && this.screen !== 'playing' && !this.lockPending) this.input.exitLock();
     }, o);
@@ -332,7 +332,7 @@ export class Game {
       if (token !== this.lockToken) return;
     }
     this.lockPending = false;
-    if (r === 'locked') this.enterPlaying();
+    if (r === 'locked') this.captured();
     else this.toPausedWithNotice(r);
   }
   private cancelLock(): void { this.lockToken++; this.lockPending = false; clearTimeout(this.lockRetry); }
@@ -342,6 +342,14 @@ export class Game {
     // (again if the world behind the menu was replaced: a restart, or The Descent skipped)
     if (this.screen !== 'paused' || this.shownWorld !== this.world) this.setScreen('paused');
     this.ui.notify?.({ kind: 'lock-failed', reason });
+  }
+  /** the mouse is ours: play, unless the picture or the page went away while it was being asked for */
+  private captured(): void {
+    if (!this.glLost && document.visibilityState !== 'hidden') { this.enterPlaying(); return; }
+    this.input.exitLock();
+    this.input.capturing = false;
+    this.audio.setPaused?.(true);
+    this.setScreen('paused');
   }
   private enterPlaying(): void {
     this.last = -1;
