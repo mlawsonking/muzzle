@@ -11,7 +11,11 @@ export type LockResult = 'locked' | 'unsupported' | 'denied' | 'cooldown';
 
 /** Browsers refuse a new lock for ~1 s after the user leaves it with Esc. */
 export const RELOCK_COOLDOWN_MS = 1150;
-/** a single mousemove larger than this is a known browser glitch (spurious jump on lock / focus change) */
+/**
+ * a single mousemove that turns further than this at normal sensitivity is a known browser glitch (spurious jump on
+ * lock / focus change). Below normal sensitivity the limit grows with it: a fast mouse (raw counts, one event per
+ * frame) goes past 400 on any quick turn, and the same turn is what must be let through.
+ */
 const MAX_EVENT_DELTA = 400;
 
 const CROUCH_KEYS = new Set(['KeyC', 'ControlLeft', 'ControlRight']);
@@ -19,6 +23,9 @@ const CROUCH_KEYS = new Set(['KeyC', 'ControlLeft', 'ControlRight']);
 export class InputController {
   private keys = new Set<string>();
   private mouseFire = false;
+  /** pressed since the last sim tick, even if already released: a tap shorter than a frame still counts */
+  private taps = new Set<string>();
+  private mouseTap = false;
   private crouchLatched = false;
   private dx = 0;
   private dy = 0;
@@ -43,14 +50,21 @@ export class InputController {
       }
       if (CROUCH_KEYS.has(e.code) && !e.repeat && this.settings.crouchToggle && this.capturing) this.crouchLatched = !this.crouchLatched;
       this.keys.add(e.code);
+      if (this.capturing && !e.repeat) this.taps.add(e.code);
     }, o);
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code), o);
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      // macOS sends no keyup for a key let go while Cmd is down: drop them all, or the player walks on by themselves
+      // (a key still held comes back with its next repeat)
+      if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.keys.clear();
+    }, o);
     window.addEventListener('blur', () => this.clear(), o);
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && this.locked) this.mouseFire = true; }, o);
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && this.locked) { this.mouseFire = true; this.mouseTap = this.capturing; } }, o);
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; }, o);
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      if (Math.abs(e.movementX) > MAX_EVENT_DELTA || Math.abs(e.movementY) > MAX_EVENT_DELTA) return;
+      const max = MAX_EVENT_DELTA / Math.min(1, this.settings.mouseSensitivity);
+      if (Math.abs(e.movementX) > max || Math.abs(e.movementY) > max) return;
       this.dx += e.movementX; this.dy += e.movementY;
     }, o);
     document.addEventListener('pointerlockchange', () => { if (!this.locked) { this.lastUnlockAt = performance.now(); this.mouseFire = false; } }, o);
@@ -116,20 +130,21 @@ export class InputController {
       const name = (err as { name?: string })?.name ?? '';
       const msg = String((err as { message?: string })?.message ?? '');
       if (/exited the lock|before this request|too soon|cool/i.test(msg)) return 'cooldown';
-      if (name === 'NotSupportedError' || name === 'WrongDocumentError') return 'unsupported';
+      // embedded without allow-pointer-lock: no click will ever get it
+      if (name === 'NotSupportedError' || name === 'WrongDocumentError' || /sandbox/i.test(msg)) return 'unsupported';
       return 'denied';
     }
   }
   exitLock(): void { try { if (this.locked) document.exitPointerLock(); } catch { /* ignore */ } }
   setSettings(s: Settings): void { this.settings = s; if (!s.crouchToggle) this.crouchLatched = false; }
   pulse(key: keyof Input): void { this.pulses.push(key); }
-  clear(): void { this.keys.clear(); this.mouseFire = false; this.dx = 0; this.dy = 0; }
+  clear(): void { this.keys.clear(); this.taps.clear(); this.mouseFire = false; this.mouseTap = false; this.dx = 0; this.dy = 0; }
   /** new night: drop latched state */
   reset(): void { this.clear(); this.crouchLatched = false; }
 
   /** Build the Input for one sim tick. `firstTickOfFrame` consumes the accumulated mouse delta. */
   sample(firstTickOfFrame: boolean): Input {
-    const k = (c: string): boolean => this.keys.has(c);
+    const k = (c: string): boolean => this.keys.has(c) || this.taps.has(c);
     const sens = BASE_MOUSE_RAD_PER_PX * this.settings.mouseSensitivity;
     const crouchHeld = k('KeyC') || k('ControlLeft') || k('ControlRight');
     const input = makeInput({
@@ -137,10 +152,11 @@ export class InputController {
       moveZ: (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0),
       run: k('ShiftLeft') || k('ShiftRight'),
       crouch: this.settings.crouchToggle ? this.crouchLatched : crouchHeld,
-      fire: this.mouseFire,
+      fire: this.mouseFire || this.mouseTap,
       reload: k('KeyR'),
       interact: k('KeyE'),
     });
+    this.taps.clear(); this.mouseTap = false;
     if (firstTickOfFrame) {
       input.yawDelta = -this.dx * sens;
       input.pitchDelta = -this.dy * sens * (this.settings.invertY ? -1 : 1);
