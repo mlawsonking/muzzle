@@ -15,7 +15,7 @@ import type { SimEvent, World } from '../sim';
 import { objectiveItems } from './coach';
 import { DESCENT_TEXT } from './descent-lines';
 import { forgetControl, rangeField, settingsPanel, toggleField } from './controls';
-import { fmtTime, focusables, focusFirst, h, menuKeys } from './dom';
+import { fmtTime, focusables, focusEl, focusFirst, h, menuKeys } from './dom';
 import { Hud } from './hud';
 import { playStereoCheck, playTestHunter, playTestShot } from './sound-check';
 import { TitleTrace } from './title-trace';
@@ -404,7 +404,7 @@ export const createShellUI: CreateUI = (root, initial, handlers): UI => {
         noticeText.textContent = 'The browser did not hand over the mouse. Click below to capture it.';
         resumeBtn.textContent = 'Click to capture';
       }
-      if (view === 'pause') resumeBtn.focus({ preventScroll: true });
+      if (view === 'pause') focusEl(resumeBtn);
     },
     dispose(): void { ac.abort(); trace.stop(); clearTimeout(delayTimer); root.innerHTML = ''; },
   };

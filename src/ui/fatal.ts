@@ -1,6 +1,6 @@
 /** Screens shown when the game cannot run here: a start-up failure, or a touch-only device. */
 import './shell.css';
-import { h } from './dom';
+import { focusEl, h } from './dom';
 
 export function renderFatal(root: HTMLElement, title: string, detail: string): void {
   root.innerHTML = '';
@@ -14,7 +14,7 @@ export function renderFatal(root: HTMLElement, title: string, detail: string): v
       h('pre', { text: `${navigator.userAgent}` }),
       h('div', { class: 'menu' }, reload)));
   root.append(view);
-  reload.focus({ preventScroll: true });
+  focusEl(reload);
 }
 
 export function renderTouchNotice(root: HTMLElement, onContinue: () => void): void {

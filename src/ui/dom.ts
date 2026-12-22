@@ -21,12 +21,36 @@ export const fmtTime = (t: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/**
+ * Inside another site's page (the games hub) the browser refuses, and logs an error for, any focus() made before the
+ * player has touched the game's frame. Such a focus is kept and given the moment the frame gets the keyboard.
+ */
+let wanted: HTMLElement | null = null;
+let waiting = false;
+function mayFocus(): boolean {
+  if (window.top === window || document.hasFocus()) return true;
+  return (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+}
+export function focusEl(el: HTMLElement): void {
+  if (mayFocus()) { wanted = null; el.focus({ preventScroll: true }); return; }
+  wanted = el;
+  if (waiting) return;
+  waiting = true;
+  window.addEventListener('focus', () => {
+    waiting = false;
+    const w = wanted;
+    wanted = null;
+    // (unless that screen is gone, or Tab / a click already put the focus somewhere)
+    if (w && w.getClientRects().length > 0 && (!document.activeElement || document.activeElement === document.body)) w.focus({ preventScroll: true });
+  }, { once: true });
+}
+
 /** Focus the container's primary action (else its first visible control) without scrolling. */
 export function focusFirst(container: HTMLElement, primaryFirst = true): void {
   const visible = (el: HTMLElement): boolean => el.offsetParent !== null || el.getClientRects().length > 0;
   const pick = (sel: string): HTMLElement | undefined => [...container.querySelectorAll<HTMLElement>(sel)].find(visible);
   const el = (primaryFirst ? pick('[data-primary]:not([disabled])') : undefined) ?? pick('button:not([disabled]), input:not([disabled]), [tabindex="0"]');
-  el?.focus({ preventScroll: true });
+  if (el) focusEl(el);
 }
 
 /** keyboard-focusable, visible, enabled controls inside `container`, in DOM (= tab) order */
