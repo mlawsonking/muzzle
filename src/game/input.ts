@@ -30,6 +30,8 @@ export class InputController {
   private taps = new Set<string>();
   private mouseTap = false;
   private crouchLatched = false;
+  /** the browser has announced the lock. Before that Chromium reports one jump (the cursor being taken), which must not turn the view */
+  private lockSettled = false;
   private dx = 0;
   private dy = 0;
   /** debug override (merged over the live input every tick) */
@@ -66,12 +68,12 @@ export class InputController {
     canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && this.locked) { this.mouseFire = true; this.mouseTap = this.capturing; } }, o);
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseFire = false; }, o);
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked || !this.capturing || !this.lockSettled) return;
       const max = MAX_EVENT_DELTA / Math.min(1, this.settings.mouseSensitivity);
       if (Math.abs(e.movementX) > max || Math.abs(e.movementY) > max) return;
       this.dx += e.movementX; this.dy += e.movementY;
     }, o);
-    document.addEventListener('pointerlockchange', () => { if (!this.locked) { this.lastUnlockAt = performance.now(); this.mouseFire = false; } }, o);
+    document.addEventListener('pointerlockchange', () => { this.lockSettled = this.locked; if (!this.locked) { this.lastUnlockAt = performance.now(); this.mouseFire = false; } }, o);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), o);
   }
 

@@ -188,6 +188,45 @@ describe('input between two frames', () => {
     game.input.sample(true);
     expect(game.input.sample(true).moveZ).toBe(0);
   });
+  it('Win / Super on Windows and Linux: every keyup arrives there, so the keys still held stay held', async () => {
+    game.start(); await settle();
+    const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    try {
+      for (const ua of ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (X11; Linux x86_64)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)']) {
+        Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua }, configurable: true });
+        for (const code of ['ShiftLeft', 'KeyW', 'MetaLeft']) fire(window, 'keydown', { code });
+        fire(window, 'keyup', { code: 'MetaLeft' });
+        game.input.sample(true); // (the taps)
+        const now = game.input.sample(true), mac = ua.includes('Mac');
+        expect([ua, now.run, now.moveZ]).toEqual([ua, !mac, mac ? 0 : 1]);
+        game.input.clear();
+      }
+    } finally { if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete g.navigator; }
+  });
+  it('keys held while a new world begins (a failed beat again, Night 1, Try again) are still held in it', async () => {
+    game.start(); await settle();
+    for (const code of ['ShiftLeft', 'KeyW', 'KeyR']) fire(window, 'keydown', { code });
+    fire(window, 'keyup', { code: 'KeyR' });
+    game.input.reset();
+    const now = game.input.sample(true);
+    expect([now.run, now.moveZ, now.reload]).toEqual([true, 1, false]);
+    fire(window, 'keyup', { code: 'KeyW' });
+    expect(game.input.sample(true).moveZ).toBe(0);
+  });
+  it('the jump the browser reports while it takes the cursor does not turn the view', async () => {
+    lock = 'hold';
+    game.start(); await settle();
+    doc.pointerLockElement = canvas; // Chromium: locked already, the change event still to come
+    fire(doc, 'mousemove', { movementX: -148, movementY: -286 });
+    game.input.capturing = true; // (the request's promise may resolve, and play begin, before that event)
+    fire(doc, 'mousemove', { movementX: -148, movementY: -286 });
+    landLock(); await settle();
+    expect(game.screen).toBe('playing');
+    const a = game.input.sample(true);
+    expect([Math.abs(a.yawDelta), Math.abs(a.pitchDelta)]).toEqual([0, 0]);
+    fire(doc, 'mousemove', { movementX: -10, movementY: 0 });
+    expect(game.input.sample(true).yawDelta).toBeGreaterThan(0);
+  });
   it('a fast mouse turned down to a low sensitivity still turns; a spurious jump is still dropped', async () => {
     game.start(); await settle();
     game.input.setSettings({ ...DEFAULT_SETTINGS, mouseSensitivity: 0.2 });
