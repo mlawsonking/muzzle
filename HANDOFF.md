@@ -251,3 +251,11 @@ Defect fixes only; the night sim is untouched. One script change in The Descent'
 - Open: Vercel's bot checkpoint answered 403 inside the live hub frame for headless Chromium (twice), so the live game in
   the hub is UNVERIFIED. Check by hand that a real browser gets the game there, not a checkpoint page.
 - Unverified: real GPU, real mouse capture, real tab switching (simulated), macOS, Firefox, Safari, anything by ear.
+
+## Live state (23 Dec 2026): pass 2 merged, NOT live
+- `tune/next` = 89a1235 (pass 1 + pass 2). Checked on it: typecheck, 189/189 tests, build, smoke, `scripts/qa-browser.cjs` all pass.
+- Live at muzzle-alpha.vercel.app is still 3a29869 (pass 1 only, `dpl_8vvp3Dei6xAoznDqbHJZHBumGs7i`).
+- Deploying 89a1235 was refused by Vercel: free plan limit of 100 deployments a day on the account
+  (`api-deployments-free-per-day`, retry after 24 h). Not worked around.
+- To finish: explicit production deployment of `tune/next` @ 89a1235 (never `main`), then check the live page in a browser.
+- Unverified: the game inside the live hub frame (Vercel's bot checkpoint blocks headless Chromium there).
