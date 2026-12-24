@@ -233,7 +233,7 @@ Defect fixes only; no balance, content or feature change. The reference DescentB
 - Unverified: vitest, the project's own typecheck and a real browser were not run in that session (dependencies absent).
 - Open, needs Michael's choice: outside fullscreen, Ctrl (crouch) + W closes the tab; browsers do not let a page stop it.
 
-## Hostile QA pass 2 (22 Dec 2026, branch `qa/hostile-pass-2` from `tune/next` 3a29869, not merged, not deployed)
+## Hostile QA pass 2 (22 Dec 2026, branch `qa/hostile-pass-2` from `tune/next` 3a29869; merged and live, see Live state)
 
 Defect fixes only; the night sim is untouched. One script change in The Descent's last beat (below).
 - The Descent, lift: walking back out as the doors shut still counted as leaving, with the player in the lobby; now the lift
@@ -252,10 +252,10 @@ Defect fixes only; the night sim is untouched. One script change in The Descent'
   the hub is UNVERIFIED. Check by hand that a real browser gets the game there, not a checkpoint page.
 - Unverified: real GPU, real mouse capture, real tab switching (simulated), macOS, Firefox, Safari, anything by ear.
 
-## Live state (23 Dec 2026): pass 2 merged, NOT live
-- `tune/next` = 89a1235 (pass 1 + pass 2). Checked on it: typecheck, 189/189 tests, build, smoke, `scripts/qa-browser.cjs` all pass.
-- Live at muzzle-alpha.vercel.app is still 3a29869 (pass 1 only, `dpl_8vvp3Dei6xAoznDqbHJZHBumGs7i`).
-- Deploying 89a1235 was refused by Vercel: free plan limit of 100 deployments a day on the account
-  (`api-deployments-free-per-day`, retry after 24 h). Not worked around.
-- To finish: explicit production deployment of `tune/next` @ 89a1235 (never `main`), then check the live page in a browser.
+## Live state (24 Dec 2026): pass 1 + pass 2 are LIVE
+- muzzle-alpha.vercel.app = `tune/next` @ aad5e7c (code identical to 89a1235), production deployment
+  `dpl_72XELt5ctVTzpYWeSoyAH6X7WFYw`. Previous: 3a29869, `dpl_8vvp3Dei6xAoznDqbHJZHBumGs7i`.
+- Checked before: typecheck, 189/189 tests, build, smoke, `scripts/qa-browser.cjs`. Checked live in headless Chromium at
+  1280x560: bundle `index-CeZb5YD7.js` matches a local build, Begin captures the mouse and starts, no console errors.
+- The first attempt (23 Dec) was refused by Vercel's free limit of 100 deployments a day on the account.
 - Unverified: the game inside the live hub frame (Vercel's bot checkpoint blocks headless Chromium there).
